@@ -13,9 +13,24 @@ AtlasBase is an original Rust CLI for safer Supabase project workflows.
 
 ```bash
 cargo run -- doctor
+cargo run -- status
 cargo run -- plan
+cargo run -- --json doctor
+cargo run -- --json status
+cargo run -- --json plan
 cargo run -- --help
 ```
+
+## Supabase configuration
+
+```bash
+export SUPABASE_URL="https://your-project.supabase.co"
+export SUPABASE_SERVICE_ROLE_KEY="your-service-role-key"
+atlasbase doctor
+atlasbase status
+```
+
+AtlasBase never prints a configured key. Use server-side or CI credentials carefully, and do not commit secrets.
 
 ## Development
 

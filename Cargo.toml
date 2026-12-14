@@ -1,0 +1,9 @@
+[package]
+name = "atlasbase"
+version = "0.1.0"
+edition = "2021"
+description = "A focused CLI for Supabase project health and migration workflows"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+

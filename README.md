@@ -1,7 +1,5 @@
 # AtlasBase
 
-![Rust CI](https://github.com/Arax7X/atlasbase/actions/workflows/rust.yml/badge.svg)
-![GitHub license](https://img.shields.io/github/license/Arax7X/atlasbase)
 
 AtlasBase is an original Rust CLI for safer Supabase project workflows.
 

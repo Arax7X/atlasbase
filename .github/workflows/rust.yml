@@ -17,3 +17,17 @@ jobs:
         run: cargo test
       - name: Lint
         run: cargo clippy --all-targets --all-features -- -D warnings
+
+  action:
+    name: GitHub Action
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the action on the risky example migrations
+        id: risky
+        continue-on-error: true
+        uses: ./
+        with:
+          path: examples/supabase/migrations
+      - name: It must have failed
+        run: test "${{ steps.risky.outcome }}" = failure

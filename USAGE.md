@@ -37,6 +37,7 @@ atlasbase lint                      # checks ./supabase/migrations
 atlasbase lint path/to/file.sql     # one file
 cat change.sql | atlasbase lint -   # from standard input
 atlasbase lint --strict             # fail on warnings too
+atlasbase lint --changed-since main # only migrations changed on this branch
 atlasbase --json lint               # machine-readable report
 atlasbase rules                     # list every rule
 ```
@@ -72,11 +73,33 @@ drop table if exists public.legacy_carts;
 
 ## In GitHub Actions
 
+Risky lines are marked directly on the pull request. Add `.github/workflows/atlasbase.yml`:
+
 ```yaml
-- uses: dtolnay/rust-toolchain@stable
-- run: cargo install --git https://github.com/Arax7X/atlasbase --locked
-- run: atlasbase lint
+name: Check migrations
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  atlasbase:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # needed to see which migrations the pull request changes
+      - uses: Arax7X/atlasbase@main
 ```
+
+On a pull request only the migrations it adds or changes are reported, so old files don't
+block new work. Options, under `with:`:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `path` | `supabase/migrations` | Folder or file to check |
+| `strict` | `false` | Fail on warnings too |
+| `only-changed` | `true` | On pull requests, report changed migrations only |
+
+The first run builds AtlasBase from source, which takes a few minutes.
 
 ## Project checks
 

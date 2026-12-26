@@ -110,3 +110,50 @@ fn doctor_never_prints_the_key() {
     let v: serde_json::Value = serde_json::from_slice(&missing.stdout).unwrap();
     assert_eq!(v["ready"], false);
 }
+
+#[test]
+fn github_annotations_cover_only_changed_migrations() {
+    let dir = std::env::temp_dir().join(format!("atlasbase-gh-{}", std::process::id()));
+    let migrations = dir.join("supabase/migrations");
+    std::fs::create_dir_all(&migrations).unwrap();
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.test"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(done.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    std::fs::write(migrations.join("20260101000000_old.sql"), "truncate a;\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "old"]);
+    std::fs::write(
+        migrations.join("20260102000000_new.sql"),
+        "\ndrop table b;\n",
+    )
+    .unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "new"]);
+
+    let run = |base: &str| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_atlasbase"))
+            .current_dir(&dir)
+            .args(["lint", "--github", "--changed-since", base])
+            .output()
+            .unwrap()
+    };
+    let out = run("HEAD~1");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(
+        text.contains("::error file=supabase/migrations/20260102000000_new.sql,line=2,title=atlasbase%3A drop-table::"),
+        "{text}"
+    );
+    assert!(!text.contains("_old.sql"), "{text}");
+    // A base that doesn't exist must never look like a clean result.
+    assert_eq!(run("no-such-ref").status.code(), Some(2));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

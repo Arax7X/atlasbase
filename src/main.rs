@@ -1,3 +1,5 @@
+mod github;
+
 use atlasbase::lint::{Severity, RULES};
 use atlasbase::{lint_path, lint_text, valid_key, valid_project_url, Report, DEFAULT_MIGRATIONS};
 use clap::{Parser, Subcommand};
@@ -27,6 +29,12 @@ enum Commands {
         /// Fail on warnings too
         #[arg(long)]
         strict: bool,
+        /// Print findings as GitHub Actions annotations
+        #[arg(long, conflicts_with = "json")]
+        github: bool,
+        /// Only report files added or changed since this Git commit or branch
+        #[arg(long, value_name = "REF")]
+        changed_since: Option<String>,
     },
     /// List the lint rules
     Rules,
@@ -46,7 +54,12 @@ struct Diagnostic {
 async fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
-        Commands::Lint { path, strict } => lint(path, strict, cli.json),
+        Commands::Lint {
+            path,
+            strict,
+            github,
+            changed_since,
+        } => lint(path, strict, cli.json, github, changed_since),
         Commands::Rules => rules(cli.json),
         Commands::Doctor => doctor(cli.json),
         Commands::Status => status(cli.json).await,
@@ -61,8 +74,22 @@ fn paint(code: &str, text: &str) -> String {
     }
 }
 
-fn lint(path: Option<PathBuf>, strict: bool, json: bool) -> ExitCode {
-    let report: Report = match path.as_deref().map(|p| p.to_str() == Some("-")) {
+fn lint(
+    path: Option<PathBuf>,
+    strict: bool,
+    json: bool,
+    annotate: bool,
+    changed_since: Option<String>,
+) -> ExitCode {
+    let from_stdin = path.as_deref().is_some_and(|p| p.to_str() == Some("-"));
+    if from_stdin && (annotate || changed_since.is_some()) {
+        eprintln!("--github and --changed-since need files, not standard input");
+        return ExitCode::from(2);
+    }
+    let target = path
+        .clone()
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_MIGRATIONS));
+    let mut report: Report = match path.as_deref().map(|p| p.to_str() == Some("-")) {
         Some(true) => {
             let mut source = String::new();
             if let Err(e) = std::io::stdin().read_to_string(&mut source) {
@@ -83,7 +110,22 @@ fn lint(path: Option<PathBuf>, strict: bool, json: bool) -> ExitCode {
         }
     };
 
-    if json {
+    if let Some(base) = &changed_since {
+        if let Err(e) = github::keep_changed(&mut report, &target, base) {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    }
+
+    if annotate {
+        for f in &report.findings {
+            println!("{}", github::annotation(&target, f));
+        }
+        println!(
+            "{} file(s) checked: {} error(s), {} warning(s).",
+            report.files, report.errors, report.warnings
+        );
+    } else if json {
         println!(
             "{}",
             serde_json::to_string_pretty(&report).expect("serializable")

@@ -1,0 +1,31 @@
+name: AtlasBase migration check
+description: Mark risky Supabase migrations on the lines of a pull request
+inputs:
+  path:
+    description: Folder or SQL file to check
+    default: supabase/migrations
+  strict:
+    description: Fail on warnings too
+    default: "false"
+  only-changed:
+    description: On pull requests, report only migrations that the pull request adds or changes
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Build AtlasBase
+      shell: bash
+      run: cargo build --quiet --release --locked --manifest-path "$GITHUB_ACTION_PATH/Cargo.toml" --target-dir "$RUNNER_TEMP/atlasbase-build"
+    - name: Check migrations
+      shell: bash
+      env:
+        # Passed as variables so that input text is never run as shell code.
+        TARGET: ${{ inputs.path }}
+        STRICT: ${{ inputs.strict }}
+        ONLY_CHANGED: ${{ inputs.only-changed }}
+        BASE: ${{ github.event.pull_request.base.sha }}
+      run: |
+        args=(lint --github)
+        if [[ "$STRICT" == "true" ]]; then args+=(--strict); fi
+        if [[ "$ONLY_CHANGED" == "true" && -n "$BASE" ]]; then args+=(--changed-since "$BASE"); fi
+        "$RUNNER_TEMP/atlasbase-build/release/atlasbase" "${args[@]}" -- "$TARGET"

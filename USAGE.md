@@ -90,7 +90,7 @@ atlasbase status   # does the project's REST API respond?
 ## Development
 
 ```bash
-cargo test                       # 22 tests: splitter, every rule, the CLI
+cargo test
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 ```

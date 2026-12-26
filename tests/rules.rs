@@ -255,3 +255,13 @@ fn example_project_report() {
         2
     );
 }
+
+#[test]
+fn quoted_names_with_spaces_are_not_cut_short() {
+    let sql = "create table \"User Data\" (id int);\n\
+               alter table \"User\" enable row level security;";
+    assert!(hits(sql, "rls-missing"));
+    let fixed = "create table \"User Data\" (id int);\n\
+                 alter table \"User Data\" enable row level security;";
+    assert!(!hits(fixed, "rls-missing"));
+}

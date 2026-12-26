@@ -116,8 +116,13 @@ pub fn split(source: &str) -> Vec<Statement> {
             line += piece.matches('\n').count();
             text.push_str(&piece);
             if c == '"' {
-                // keep identifiers readable for rules, without the quotes
-                masked.push_str(&piece.trim_matches('"').replace("\"\"", "\"").to_lowercase());
+                // Keep identifiers readable for rules, without the quotes. Spaces
+                // become "·" so that a name stays one word.
+                let name = piece.trim_matches('"').replace("\"\"", "\"").to_lowercase();
+                masked.extend(
+                    name.chars()
+                        .map(|c| if c.is_whitespace() { '·' } else { c }),
+                );
             } else {
                 masked.push_str("''");
             }

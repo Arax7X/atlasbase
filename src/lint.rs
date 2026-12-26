@@ -59,7 +59,7 @@ macro_rules! re {
     };
 }
 
-const IDENT: &str = r"((?:[a-z_][a-z0-9_$]*\.)?[a-z_][a-z0-9_$]*)";
+const IDENT: &str = r"((?:[a-z_][a-z0-9_$·]*\.)?[a-z_][a-z0-9_$·]*)";
 re!(
     CREATE_TABLE,
     &format!(r"^create (?:unlogged )?table (?:if not exists )?{IDENT}")

@@ -87,7 +87,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # needed to see which migrations the pull request changes
-      - uses: Arax7X/atlasbase@main
+      - uses: Arax7X/atlasbase@v0.3.0
 ```
 
 On a pull request only the migrations it adds or changes are reported, so old files don't

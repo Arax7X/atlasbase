@@ -1,0 +1,14 @@
+name: Temporary action test
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  published-action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: Arax7X/atlasbase@v0.3.0
+        with:
+          path: examples/supabase/migrations

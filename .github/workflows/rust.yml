@@ -23,6 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # pull requests are compared with their base
       - name: Run the action on the risky example migrations
         id: risky
         continue-on-error: true

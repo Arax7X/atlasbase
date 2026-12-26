@@ -1,0 +1,358 @@
+//! Rules for Supabase / Postgres migrations.
+
+use crate::sql::{split, Statement};
+use regex::Regex;
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Finding {
+    pub file: String,
+    pub line: usize,
+    pub rule: &'static str,
+    pub severity: Severity,
+    pub message: String,
+    pub hint: &'static str,
+}
+
+pub struct Rule {
+    pub id: &'static str,
+    pub severity: Severity,
+    pub summary: &'static str,
+    pub hint: &'static str,
+}
+
+pub const RULES: &[Rule] = &[
+    Rule { id: "rls-missing", severity: Severity::Error, summary: "Table in an exposed schema without row level security", hint: "Add `alter table <name> enable row level security;` and policies for who may read and write." },
+    Rule { id: "rls-disabled", severity: Severity::Error, summary: "Row level security turned off", hint: "Anyone with the anon key can then read and change every row. Keep RLS on and adjust the policies instead." },
+    Rule { id: "unbounded-write", severity: Severity::Error, summary: "DELETE or UPDATE without WHERE", hint: "Add a WHERE clause. If you really mean every row, say so with `where true` or an allow comment." },
+    Rule { id: "truncate", severity: Severity::Error, summary: "TRUNCATE removes every row", hint: "Use a backup or a scoped DELETE, or add `-- atlasbase: allow truncate` if this is intended." },
+    Rule { id: "drop-table", severity: Severity::Error, summary: "Table dropped", hint: "Data is gone for good. Rename it first and drop it in a later release, or add an allow comment." },
+    Rule { id: "drop-column", severity: Severity::Error, summary: "Column dropped", hint: "Deploy code that stops using the column first, then drop it in a later migration." },
+    Rule { id: "column-type-change", severity: Severity::Warning, summary: "Column type changed", hint: "Add a new column, backfill it, then switch your code over." },
+    Rule { id: "not-null-without-default", severity: Severity::Warning, summary: "NOT NULL column added without a default", hint: "Add a DEFAULT, or add the column as nullable, backfill it, then set NOT NULL." },
+    Rule { id: "index-not-concurrent", severity: Severity::Warning, summary: "Index built without CONCURRENTLY", hint: "Use `create index concurrently` in its own migration." },
+    Rule { id: "grant-to-anon", severity: Severity::Warning, summary: "Privileges granted to anon or public", hint: "Signed-out users get this access. Make sure row level security policies limit what they can do." },
+    Rule { id: "security-definer-search-path", severity: Severity::Warning, summary: "SECURITY DEFINER function without a fixed search_path", hint: "Add `set search_path = ''` (and schema-qualify names) so the function can't be tricked into running someone else's objects." },
+    Rule { id: "filename", severity: Severity::Error, summary: "Migration file name isn't `<14-digit timestamp>_<name>.sql`", hint: "Supabase applies migrations in timestamp order, e.g. 20261226120000_add_profiles.sql." },
+    Rule { id: "duplicate-version", severity: Severity::Error, summary: "Two migrations share a timestamp", hint: "Give each migration its own timestamp so the order is clear." },
+];
+
+/// Schemas Supabase exposes through its API by default.
+const EXPOSED: &[&str] = &["public"];
+
+pub fn rule(id: &str) -> &'static Rule {
+    RULES.iter().find(|r| r.id == id).expect("known rule")
+}
+
+macro_rules! re {
+    ($name:ident, $pat:expr) => {
+        static $name: LazyLock<Regex> = LazyLock::new(|| Regex::new($pat).unwrap());
+    };
+}
+
+const IDENT: &str = r"((?:[a-z_][a-z0-9_$]*\.)?[a-z_][a-z0-9_$]*)";
+re!(
+    CREATE_TABLE,
+    &format!(r"^create (?:unlogged )?table (?:if not exists )?{IDENT}")
+);
+re!(
+    ENABLE_RLS,
+    &format!(r"^alter table (?:if exists )?(?:only )?{IDENT} (?:force|enable) row level security")
+);
+re!(
+    DISABLE_RLS,
+    &format!(
+        r"^alter table (?:if exists )?(?:only )?{IDENT} (?:disable|no force) row level security"
+    )
+);
+re!(DELETE, r"^(?:with .* )?delete from ");
+re!(
+    UPDATE,
+    r"^(?:with .* )?update [^ ]+(?: as [a-z_]+| [a-z_]+)? set "
+);
+re!(WHERE, r" where ");
+re!(TRUNCATE, r"^truncate ");
+re!(DROP_TABLE, r"^drop table ");
+re!(
+    DROP_COLUMN,
+    r"^alter table .* drop (?:column )?(?:if exists )?[a-z_]"
+);
+re!(DROP_CONSTRAINT, r" drop constraint ");
+re!(
+    TYPE_CHANGE,
+    r"^alter table .* alter (?:column )?[a-z_][a-z0-9_]* (?:set data )?type "
+);
+re!(
+    ADD_COLUMN,
+    r"^alter table .* add (?:column )?(?:if not exists )?[a-z_]"
+);
+re!(NOT_NULL, r" not null");
+re!(DEFAULT, r" default ");
+re!(GENERATED, r" generated ");
+re!(
+    CREATE_INDEX,
+    &format!(
+        r"^create (?:unique )?index (concurrently )?(?:if not exists )?(?:[a-z_][a-z0-9_]* )?on (?:only )?{IDENT}"
+    )
+);
+re!(GRANT_ANON, r"^grant .* to (?:.*, ?)?(anon|public)\b");
+re!(
+    DEFINER,
+    r"^create (?:or replace )?function .* security definer"
+);
+re!(SEARCH_PATH, r" set search_path");
+re!(FILENAME, r"^(\d{14})_[A-Za-z0-9_\-]+\.sql$");
+
+fn table_key(name: &str) -> String {
+    if name.contains('.') {
+        name.to_string()
+    } else {
+        format!("public.{name}")
+    }
+}
+
+fn schema_of(key: &str) -> &str {
+    key.split('.').next().unwrap_or("public")
+}
+
+/// Lints one migration. `rls_state` carries table names across files:
+/// created tables waiting for RLS, and tables that already have it.
+#[derive(Default)]
+pub struct State {
+    pending_rls: BTreeMap<String, (String, usize)>,
+    has_rls: BTreeSet<String>,
+    created: BTreeSet<String>,
+}
+
+pub fn lint_source(file: &str, source: &str, state: &mut State) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let mut created_here = BTreeSet::new();
+    for stmt in split(source) {
+        check(file, &stmt, state, &mut created_here, &mut findings);
+    }
+    findings
+}
+
+fn push(
+    findings: &mut Vec<Finding>,
+    file: &str,
+    stmt: &Statement,
+    id: &'static str,
+    message: String,
+) {
+    if stmt.allow.iter().any(|a| a == id || a == "all") {
+        return;
+    }
+    let r = rule(id);
+    findings.push(Finding {
+        file: file.to_string(),
+        line: stmt.line,
+        rule: id,
+        severity: r.severity,
+        message,
+        hint: r.hint,
+    });
+}
+
+fn check(
+    file: &str,
+    stmt: &Statement,
+    state: &mut State,
+    created_here: &mut BTreeSet<String>,
+    findings: &mut Vec<Finding>,
+) {
+    let s = stmt.masked.as_str();
+
+    if let Some(c) = CREATE_TABLE.captures(s) {
+        let key = table_key(&c[1]);
+        created_here.insert(key.clone());
+        state.created.insert(key.clone());
+        if EXPOSED.contains(&schema_of(&key))
+            && !state.has_rls.contains(&key)
+            && !stmt.allow.iter().any(|a| a == "rls-missing")
+        {
+            state.pending_rls.insert(key, (file.to_string(), stmt.line));
+        }
+    }
+    if let Some(c) = ENABLE_RLS.captures(s) {
+        let key = table_key(&c[1]);
+        state.pending_rls.remove(&key);
+        state.has_rls.insert(key);
+    }
+    if let Some(c) = DISABLE_RLS.captures(s) {
+        let key = table_key(&c[1]);
+        state.has_rls.remove(&key);
+        push(
+            findings,
+            file,
+            stmt,
+            "rls-disabled",
+            format!("Row level security is turned off for {key}."),
+        );
+    }
+    if (DELETE.is_match(s) || UPDATE.is_match(s)) && !WHERE.is_match(s) {
+        let verb = if DELETE.is_match(s) {
+            "DELETE"
+        } else {
+            "UPDATE"
+        };
+        push(
+            findings,
+            file,
+            stmt,
+            "unbounded-write",
+            format!("{verb} without WHERE changes every row."),
+        );
+    }
+    if TRUNCATE.is_match(s) {
+        push(
+            findings,
+            file,
+            stmt,
+            "truncate",
+            "TRUNCATE removes every row.".into(),
+        );
+    }
+    if DROP_TABLE.is_match(s) {
+        push(
+            findings,
+            file,
+            stmt,
+            "drop-table",
+            "This drops a table and its data.".into(),
+        );
+    }
+    if DROP_COLUMN.is_match(s)
+        && !DROP_CONSTRAINT.is_match(s)
+        && !s.contains(" drop default")
+        && !s.contains(" drop not null")
+    {
+        push(
+            findings,
+            file,
+            stmt,
+            "drop-column",
+            "This drops a column and its data.".into(),
+        );
+    }
+    if TYPE_CHANGE.is_match(s) {
+        push(
+            findings,
+            file,
+            stmt,
+            "column-type-change",
+            "Changing a column's type can lock and rewrite the table.".into(),
+        );
+    }
+    if ADD_COLUMN.is_match(s)
+        && NOT_NULL.is_match(s)
+        && !DEFAULT.is_match(s)
+        && !GENERATED.is_match(s)
+        && !s.contains(" add constraint")
+    {
+        let table = s.split_whitespace().nth(2).unwrap_or("");
+        if !created_here.contains(&table_key(table)) {
+            push(
+                findings,
+                file,
+                stmt,
+                "not-null-without-default",
+                "Adding a NOT NULL column without a default fails on a table that has rows.".into(),
+            );
+        }
+    }
+    if let Some(c) = CREATE_INDEX.captures(s) {
+        let key = table_key(&c[2]);
+        if c.get(1).is_none() && !created_here.contains(&key) {
+            push(
+                findings,
+                file,
+                stmt,
+                "index-not-concurrent",
+                format!("Building this index locks writes to {key} while it runs."),
+            );
+        }
+    }
+    if let Some(c) = GRANT_ANON.captures(s) {
+        push(
+            findings,
+            file,
+            stmt,
+            "grant-to-anon",
+            format!("Grants privileges to the `{}` role.", &c[1]),
+        );
+    }
+    if DEFINER.is_match(s) && !SEARCH_PATH.is_match(s) {
+        push(
+            findings,
+            file,
+            stmt,
+            "security-definer-search-path",
+            "SECURITY DEFINER function without `set search_path`.".into(),
+        );
+    }
+}
+
+/// Findings for tables that never got row level security, reported where they were created.
+pub fn finish(state: &State) -> Vec<Finding> {
+    let r = rule("rls-missing");
+    state
+        .pending_rls
+        .iter()
+        .map(|(table, (file, line))| Finding {
+            file: file.clone(),
+            line: *line,
+            rule: r.id,
+            severity: r.severity,
+            message: format!("{table} is created without row level security."),
+            hint: r.hint,
+        })
+        .collect()
+}
+
+/// Checks migration file names and their order.
+pub fn check_filenames(names: &[String]) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let mut seen: BTreeMap<String, String> = BTreeMap::new();
+    for name in names {
+        match FILENAME.captures(name) {
+            None => {
+                let r = rule("filename");
+                findings.push(Finding {
+                    file: name.clone(),
+                    line: 1,
+                    rule: r.id,
+                    severity: r.severity,
+                    message: format!("{name} doesn't follow the `<timestamp>_<name>.sql` pattern."),
+                    hint: r.hint,
+                });
+            }
+            Some(c) => {
+                let version = c[1].to_string();
+                if let Some(first) = seen.get(&version) {
+                    let r = rule("duplicate-version");
+                    findings.push(Finding {
+                        file: name.clone(),
+                        line: 1,
+                        rule: r.id,
+                        severity: r.severity,
+                        message: format!("{name} has the same timestamp as {first}."),
+                        hint: r.hint,
+                    });
+                } else {
+                    seen.insert(version, name.clone());
+                }
+            }
+        }
+    }
+    findings
+}

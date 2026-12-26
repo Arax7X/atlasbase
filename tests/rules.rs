@@ -1,0 +1,257 @@
+use atlasbase::lint::{Severity, RULES};
+use atlasbase::{lint_path, lint_text};
+use std::fs;
+use std::path::PathBuf;
+
+fn rules_hit(sql: &str) -> Vec<&'static str> {
+    lint_text("test.sql", sql)
+        .findings
+        .iter()
+        .map(|f| f.rule)
+        .collect()
+}
+
+fn hits(sql: &str, rule: &str) -> bool {
+    rules_hit(sql).contains(&rule)
+}
+
+#[test]
+fn rls_missing_and_fixed() {
+    assert!(hits("create table public.notes (id int);", "rls-missing"));
+    assert!(
+        hits("create table notes (id int);", "rls-missing"),
+        "unqualified tables are in public"
+    );
+    assert!(!hits(
+        "create table notes (id int); alter table notes enable row level security;",
+        "rls-missing"
+    ));
+    assert!(!hits(
+        "create table public.notes (id int); alter table public.notes force row level security;",
+        "rls-missing"
+    ));
+    assert!(
+        !hits("create table private.audit (id int);", "rls-missing"),
+        "non-exposed schemas are fine"
+    );
+    assert!(!hits(
+        "-- atlasbase: allow rls-missing\ncreate table public.lookup (id int);",
+        "rls-missing"
+    ));
+}
+
+#[test]
+fn rls_disabled() {
+    assert!(hits(
+        "alter table public.notes disable row level security;",
+        "rls-disabled"
+    ));
+}
+
+#[test]
+fn unbounded_writes() {
+    assert!(hits("delete from orders;", "unbounded-write"));
+    assert!(hits("update orders set status = 'x';", "unbounded-write"));
+    assert!(!hits("delete from orders where id = 1;", "unbounded-write"));
+    assert!(!hits(
+        "update orders o set status = 'x' where o.id = 1;",
+        "unbounded-write"
+    ));
+    assert!(
+        hits("update orders set note = 'where is it';", "unbounded-write"),
+        "a WHERE inside a string doesn't count"
+    );
+}
+
+#[test]
+fn destructive_changes() {
+    assert!(hits("truncate table orders;", "truncate"));
+    assert!(hits("drop table orders;", "drop-table"));
+    assert!(hits("alter table orders drop column note;", "drop-column"));
+    assert!(hits("alter table orders drop note;", "drop-column"));
+    assert!(!hits(
+        "alter table orders drop constraint orders_pkey;",
+        "drop-column"
+    ));
+    assert!(!hits(
+        "alter table orders alter column note drop default;",
+        "drop-column"
+    ));
+    assert!(!hits(
+        "alter table orders alter column note drop not null;",
+        "drop-column"
+    ));
+}
+
+#[test]
+fn locking_changes() {
+    assert!(hits(
+        "alter table orders alter column total type numeric;",
+        "column-type-change"
+    ));
+    assert!(hits(
+        "alter table orders alter total set data type bigint;",
+        "column-type-change"
+    ));
+    assert!(hits(
+        "alter table orders add column a text not null;",
+        "not-null-without-default"
+    ));
+    assert!(!hits(
+        "alter table orders add column a text not null default '';",
+        "not-null-without-default"
+    ));
+    assert!(!hits(
+        "alter table orders add column a text;",
+        "not-null-without-default"
+    ));
+    assert!(
+        !hits(
+            "create table orders (id int); alter table orders add column a text not null;",
+            "not-null-without-default"
+        ),
+        "new tables are empty"
+    );
+    assert!(hits(
+        "create index i on orders (a);",
+        "index-not-concurrent"
+    ));
+    assert!(!hits(
+        "create index concurrently i on orders (a);",
+        "index-not-concurrent"
+    ));
+    assert!(!hits(
+        "create table orders (a int); create unique index i on public.orders (a);",
+        "index-not-concurrent"
+    ));
+}
+
+#[test]
+fn permissions_and_functions() {
+    assert!(hits("grant select on orders to anon;", "grant-to-anon"));
+    assert!(hits(
+        "grant all on orders to authenticated, anon;",
+        "grant-to-anon"
+    ));
+    assert!(hits(
+        "grant usage on schema api to public;",
+        "grant-to-anon"
+    ));
+    assert!(!hits(
+        "grant select on orders to authenticated;",
+        "grant-to-anon"
+    ));
+    let definer =
+        "create function f() returns int language sql security definer as $$ select 1 $$;";
+    assert!(hits(definer, "security-definer-search-path"));
+    assert!(!hits("create function f() returns int language sql security definer set search_path = '' as $$ select 1 $$;", "security-definer-search-path"));
+    assert!(!hits(
+        "create function f() returns int language sql as $$ select 1 $$;",
+        "security-definer-search-path"
+    ));
+}
+
+#[test]
+fn ignores_sql_inside_bodies_and_comments() {
+    let sql = "-- drop table orders;\n/* delete from orders; */\ncreate function wipe() returns void language plpgsql set search_path = '' as $$ begin delete from public.orders; end $$;";
+    assert_eq!(rules_hit(sql), Vec::<&str>::new());
+}
+
+#[test]
+fn allow_comments_and_line_numbers() {
+    let report = lint_text(
+        "m.sql",
+        "select 1;\n\n-- atlasbase: allow drop-table\ndrop table a;\ndrop table b;",
+    );
+    assert_eq!(report.findings.len(), 1);
+    assert_eq!(report.findings[0].line, 5);
+    assert!(rules_hit("-- atlasbase: allow all\ntruncate t;").is_empty());
+}
+
+#[test]
+fn every_rule_is_documented() {
+    for r in RULES {
+        assert!(!r.summary.is_empty() && !r.hint.is_empty(), "{}", r.id);
+    }
+    let ids: std::collections::HashSet<_> = RULES.iter().map(|r| r.id).collect();
+    assert_eq!(ids.len(), RULES.len(), "rule ids are unique");
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("atlasbase-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn rls_can_be_enabled_in_a_later_migration() {
+    let dir = temp_dir("later");
+    fs::write(
+        dir.join("20260101000000_table.sql"),
+        "create table notes (id int);",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("20260102000000_rls.sql"),
+        "alter table public.notes enable row level security;",
+    )
+    .unwrap();
+    let report = lint_path(&dir).unwrap();
+    assert_eq!(report.files, 2);
+    assert!(report.findings.is_empty(), "{:?}", report.findings);
+}
+
+#[test]
+fn checks_file_names_and_duplicate_versions() {
+    let dir = temp_dir("names");
+    fs::write(dir.join("20260101000000_a.sql"), "select 1;").unwrap();
+    fs::write(dir.join("20260101000000_b.sql"), "select 1;").unwrap();
+    fs::write(dir.join("add_users.sql"), "select 1;").unwrap();
+    fs::write(dir.join("README.md"), "not sql").unwrap();
+    let report = lint_path(&dir).unwrap();
+    let rules: Vec<_> = report
+        .findings
+        .iter()
+        .map(|f| (f.file.as_str(), f.rule))
+        .collect();
+    assert!(rules.contains(&("add_users.sql", "filename")));
+    assert!(rules.contains(&("20260101000000_b.sql", "duplicate-version")));
+    assert_eq!(report.files, 3);
+}
+
+#[test]
+fn example_project_report() {
+    let report = lint_path(&PathBuf::from("examples/supabase/migrations")).unwrap();
+    let got: Vec<_> = report
+        .findings
+        .iter()
+        .map(|f| (f.file.as_str(), f.line, f.rule))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("20261205140000_create_orders.sql", 1, "rls-missing"),
+            ("20261210110000_cleanup.sql", 1, "not-null-without-default"),
+            ("20261210110000_cleanup.sql", 3, "column-type-change"),
+            ("20261210110000_cleanup.sql", 5, "index-not-concurrent"),
+            ("20261210110000_cleanup.sql", 7, "unbounded-write"),
+            (
+                "20261210110000_cleanup.sql",
+                12,
+                "security-definer-search-path"
+            ),
+            ("20261210110000_cleanup.sql", 17, "grant-to-anon"),
+        ]
+    );
+    assert_eq!((report.errors, report.warnings), (2, 5));
+    assert!(report.failed(false));
+    assert_eq!(
+        report
+            .findings
+            .iter()
+            .filter(|f| f.severity == Severity::Error)
+            .count(),
+        2
+    );
+}

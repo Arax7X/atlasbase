@@ -442,3 +442,15 @@ fn cascade_is_reported_only_for_drops() {
         "drop-cascade"
     ));
 }
+
+#[test]
+fn disabled_triggers_are_reported() {
+    assert!(hits(
+        "alter table t disable trigger all;",
+        "trigger-disabled"
+    ));
+    assert!(!hits(
+        "alter table t enable trigger all;",
+        "trigger-disabled"
+    ));
+}

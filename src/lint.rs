@@ -44,6 +44,7 @@ pub const RULES: &[Rule] = &[
     Rule { id: "security-definer-search-path", severity: Severity::Warning, summary: "SECURITY DEFINER function without a fixed search_path", hint: "Add `set search_path = ''` (and schema-qualify names) so the function can't be tricked into running someone else's objects." },
     Rule { id: "view-without-security-invoker", severity: Severity::Warning, summary: "View that runs with its owner's rights", hint: "Add `with (security_invoker = true)` so the reader's row level security policies apply." },
     Rule { id: "open-write-policy", severity: Severity::Error, summary: "Write policy that allows everyone", hint: "Name who may write with `to authenticated` and compare rows with `auth.uid()`." },
+    Rule { id: "rename", severity: Severity::Warning, summary: "Table or column renamed", hint: "Code that is still running uses the old name. Add the new one first, move your code, then remove the old one." },
     Rule { id: "filename", severity: Severity::Error, summary: "Migration file name isn't `<14-digit timestamp>_<name>.sql`", hint: "Supabase applies migrations in timestamp order, e.g. 20261226120000_add_profiles.sql." },
     Rule { id: "duplicate-version", severity: Severity::Error, summary: "Two migrations share a timestamp", hint: "Give each migration its own timestamp so the order is clear." },
 ];
@@ -109,6 +110,11 @@ re!(
     r"^create (?:or replace )?function .* security definer"
 );
 re!(SEARCH_PATH, r" set search_path");
+re!(
+    ALTERED,
+    &format!(r"^alter table (?:if exists )?(?:only )?{IDENT}")
+);
+re!(RENAME, r" rename (?:to|column|[a-z_][a-z0-9_·]* to) ");
 re!(
     OPEN_POLICY,
     r"^create policy .*(?:using|with check) ?\( ?true ?\)"
@@ -343,6 +349,20 @@ fn check(
                 stmt,
                 "open-write-policy",
                 "This policy lets signed-out users change rows.".into(),
+            );
+        }
+    }
+    if let Some(c) = ALTERED.captures(s) {
+        if RENAME.is_match(s)
+            && !s.contains(" rename constraint ")
+            && !created_here.contains(&table_key(&c[1]))
+        {
+            push(
+                findings,
+                file,
+                stmt,
+                "rename",
+                "Renaming breaks code that still uses the old name.".into(),
             );
         }
     }

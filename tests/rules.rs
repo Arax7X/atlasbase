@@ -338,3 +338,11 @@ fn write_policies_open_to_everyone_are_errors() {
     assert!(!hits("create policy p on t for insert to authenticated with check (true);", rule));
     assert!(!hits("create policy p on t for delete using (auth.uid() = owner);", rule));
 }
+
+#[test]
+fn renames_are_flagged() {
+    assert!(hits("alter table t rename to u;", "rename"));
+    assert!(hits("alter table t rename column a to b;", "rename"));
+    assert!(hits("alter table t rename a to b;", "rename"));
+    assert!(!hits("alter table t rename constraint a to b;", "rename"));
+}

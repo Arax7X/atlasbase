@@ -125,3 +125,7 @@ MIT
 ## Newer rules
 
 Also checks views without `security_invoker`, write policies open to everyone, renames, locking constraints, `VACUUM FULL` and blocking refreshes.
+
+## Newer lock and safety rules
+
+`set-not-null-scans`, `check-constraint-locks`, `drop-cascade` and `trigger-disabled` are warnings. Silence one statement with `-- atlasbase: allow <rule>`.

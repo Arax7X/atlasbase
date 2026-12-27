@@ -433,3 +433,12 @@ fn check_constraint_needs_not_valid() {
         rule
     ));
 }
+
+#[test]
+fn cascade_is_reported_only_for_drops() {
+    assert!(hits("drop function f() cascade;", "drop-cascade"));
+    assert!(!hits(
+        "alter table a add foreign key (b) references b on delete cascade not valid;",
+        "drop-cascade"
+    ));
+}

@@ -51,6 +51,7 @@ pub const RULES: &[Rule] = &[
     Rule { id: "refresh-blocks-reads", severity: Severity::Warning, summary: "Materialized view refreshed without CONCURRENTLY", hint: "Use `refresh materialized view concurrently`, which needs a unique index on the view." },
     Rule { id: "set-not-null-scans", severity: Severity::Warning, summary: "NOT NULL set while the table is locked", hint: "Add `check (col is not null) not valid`, validate it, then set NOT NULL." },
     Rule { id: "check-constraint-locks", severity: Severity::Warning, summary: "Check constraint validated while the table is locked", hint: "Add it with `not valid`, then run `alter table ... validate constraint` in a later migration." },
+    Rule { id: "drop-cascade", severity: Severity::Warning, summary: "DROP with CASCADE", hint: "Drop the dependent objects by name, so you can see what goes." },
     Rule { id: "filename", severity: Severity::Error, summary: "Migration file name isn't `<14-digit timestamp>_<name>.sql`", hint: "Supabase applies migrations in timestamp order, e.g. 20261226120000_add_profiles.sql." },
     Rule { id: "duplicate-version", severity: Severity::Error, summary: "Two migrations share a timestamp", hint: "Give each migration its own timestamp so the order is clear." },
 ];
@@ -146,6 +147,7 @@ re!(
     r"^alter table .* alter (?:column )?[a-z_][a-z0-9_]* set not null"
 );
 re!(ADD_CHECK, r" add (?:constraint [^ ]+ )?check ?\(");
+re!(DROP_CASCADE, r"^(?:drop |alter table .* drop ).* cascade\b");
 re!(FILENAME, r"^(\d{14})_[A-Za-z0-9_\-]+\.sql$");
 
 /// The statement without anything in brackets, such as subqueries.
@@ -460,6 +462,15 @@ fn check(
                 "Writes wait while every row is checked.".into(),
             );
         }
+    }
+    if DROP_CASCADE.is_match(s) {
+        push(
+            findings,
+            file,
+            stmt,
+            "drop-cascade",
+            "CASCADE also removes everything that depends on this.".into(),
+        );
     }
     if DEFINER.is_match(s) && !SEARCH_PATH.is_match(s) {
         push(

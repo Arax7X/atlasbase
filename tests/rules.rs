@@ -268,3 +268,9 @@ fn quoted_names_with_spaces_are_not_cut_short() {
                  alter table \"User Data\" enable row level security;";
     assert!(!hits(fixed, "rls-missing"));
 }
+
+#[test]
+fn no_force_is_not_disable() {
+    assert!(!hits("alter table notes no force row level security;", "rls-disabled"));
+    assert!(hits("alter table notes disable row level security;", "rls-disabled"));
+}

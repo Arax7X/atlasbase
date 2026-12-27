@@ -404,3 +404,19 @@ fn a_new_unique_column_builds_an_index() {
         "constraint-builds-index"
     ));
 }
+
+#[test]
+fn set_not_null_on_an_existing_table() {
+    assert!(hits(
+        "alter table users alter column name set not null;",
+        "set-not-null-scans"
+    ));
+    assert!(!hits(
+        "alter table users alter column name drop not null;",
+        "set-not-null-scans"
+    ));
+    assert!(!hits(
+        "create table users (name text); alter table users alter name set not null;",
+        "set-not-null-scans"
+    ));
+}

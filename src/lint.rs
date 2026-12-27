@@ -49,6 +49,7 @@ pub const RULES: &[Rule] = &[
     Rule { id: "constraint-builds-index", severity: Severity::Warning, summary: "Unique or primary key built while the table is locked", hint: "Create a unique index concurrently first, then add the constraint with `using index`." },
     Rule { id: "table-rewrite", severity: Severity::Warning, summary: "Whole table rewritten under an exclusive lock", hint: "Nothing can read the table while this runs. Do it outside a deploy, or use pg_repack." },
     Rule { id: "refresh-blocks-reads", severity: Severity::Warning, summary: "Materialized view refreshed without CONCURRENTLY", hint: "Use `refresh materialized view concurrently`, which needs a unique index on the view." },
+    Rule { id: "set-not-null-scans", severity: Severity::Warning, summary: "NOT NULL set while the table is locked", hint: "Add `check (col is not null) not valid`, validate it, then set NOT NULL." },
     Rule { id: "filename", severity: Severity::Error, summary: "Migration file name isn't `<14-digit timestamp>_<name>.sql`", hint: "Supabase applies migrations in timestamp order, e.g. 20261226120000_add_profiles.sql." },
     Rule { id: "duplicate-version", severity: Severity::Error, summary: "Two migrations share a timestamp", hint: "Give each migration its own timestamp so the order is clear." },
 ];
@@ -138,6 +139,10 @@ re!(
 re!(
     SECURITY_INVOKER,
     r"security_invoker(?: ?= ?(?:true|on|1|'')| ?[,)])"
+);
+re!(
+    SET_NOT_NULL,
+    r"^alter table .* alter (?:column )?[a-z_][a-z0-9_]* set not null"
 );
 re!(FILENAME, r"^(\d{14})_[A-Za-z0-9_\-]+\.sql$");
 
@@ -428,6 +433,17 @@ fn check(
             "refresh-blocks-reads",
             "Readers wait until the refresh finishes.".into(),
         );
+    }
+    if let Some(c) = ALTERED.captures(s) {
+        if SET_NOT_NULL.is_match(s) && !created_here.contains(&table_key(&c[1])) {
+            push(
+                findings,
+                file,
+                stmt,
+                "set-not-null-scans",
+                "Every row is checked while reads and writes wait.".into(),
+            );
+        }
     }
     if DEFINER.is_match(s) && !SEARCH_PATH.is_match(s) {
         push(

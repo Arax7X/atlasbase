@@ -361,3 +361,10 @@ fn unique_constraints_should_use_an_existing_index() {
     assert!(hits("alter table t add primary key (id);", rule));
     assert!(!hits("alter table t add constraint k unique using index k_idx;", rule));
 }
+
+#[test]
+fn full_vacuum_and_cluster_are_flagged() {
+    assert!(hits("vacuum full t;", "table-rewrite"));
+    assert!(hits("cluster t using t_pkey;", "table-rewrite"));
+    assert!(!hits("vacuum analyze t;", "table-rewrite"));
+}

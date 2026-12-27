@@ -144,6 +144,7 @@ re!(
     r"security_invoker(?: ?= ?(?:true|on|1|'')| ?[,)])"
 );
 re!(ADD_CHECK, r" add (?:constraint [^ ]+ )?check ?\(");
+re!(COLUMN_CHECK, r" check ?\(");
 re!(DROP_CASCADE, r"^(?:drop |alter table .* drop ).* cascade\b");
 re!(DISABLE_TRIGGER, r"^alter table .* disable trigger ");
 re!(
@@ -479,7 +480,11 @@ fn check(
         }
     }
     if let Some(c) = ALTERED.captures(s) {
-        if ADD_CHECK.is_match(s)
+        let on_new_column = ADD_COLUMN.is_match(s)
+            && !s.contains(" add constraint")
+            && !s.contains(" add check")
+            && COLUMN_CHECK.is_match(s);
+        if (ADD_CHECK.is_match(s) || on_new_column)
             && !s.contains(" not valid")
             && !created_here.contains(&table_key(&c[1]))
         {

@@ -475,3 +475,11 @@ fn a_validated_check_makes_set_not_null_safe() {
         "not validated yet"
     );
 }
+
+#[test]
+fn check_on_a_new_column_is_reported() {
+    assert!(hits(
+        "alter table t add column n int check (n > 0);",
+        "check-constraint-locks"
+    ));
+}

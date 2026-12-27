@@ -274,3 +274,9 @@ fn no_force_is_not_disable() {
     assert!(!hits("alter table notes no force row level security;", "rls-disabled"));
     assert!(hits("alter table notes disable row level security;", "rls-disabled"));
 }
+
+#[test]
+fn where_inside_a_subquery_does_not_count() {
+    assert!(hits("update t set a = (select b from u where u.id = 1);", "unbounded-write"));
+    assert!(!hits("delete from t where(id = 1);", "unbounded-write"));
+}

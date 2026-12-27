@@ -79,7 +79,7 @@ re!(
     UPDATE,
     r"^(?:with .* )?update [^ ]+(?: as [a-z_]+| [a-z_]+)? set "
 );
-re!(WHERE, r" where ");
+re!(WHERE, r"\bwhere\b");
 re!(TRUNCATE, r"^truncate ");
 re!(DROP_TABLE, r"^drop table ");
 re!(
@@ -111,6 +111,21 @@ re!(
 );
 re!(SEARCH_PATH, r" set search_path");
 re!(FILENAME, r"^(\d{14})_[A-Za-z0-9_\-]+\.sql$");
+
+/// The statement without anything in brackets, such as subqueries.
+fn outside_brackets(s: &str) -> String {
+    let mut depth = 0usize;
+    s.chars()
+        .filter(|&c| {
+            match c {
+                '(' => depth += 1,
+                ')' => depth = depth.saturating_sub(1),
+                _ => return depth == 0,
+            }
+            depth == 1 && c == '('
+        })
+        .collect()
+}
 
 fn table_key(name: &str) -> String {
     if name.contains('.') {
@@ -199,7 +214,7 @@ fn check(
             format!("Row level security is turned off for {key}."),
         );
     }
-    if (DELETE.is_match(s) || UPDATE.is_match(s)) && !WHERE.is_match(s) {
+    if (DELETE.is_match(s) || UPDATE.is_match(s)) && !WHERE.is_match(&outside_brackets(s)) {
         let verb = if DELETE.is_match(s) {
             "DELETE"
         } else {

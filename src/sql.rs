@@ -100,10 +100,16 @@ pub fn split(source: &str) -> Vec<Statement> {
 
         // 'string' or "identifier" (doubled quote escapes)
         if c == '\'' || c == '"' {
+            let escapes = c == '\''
+                && i > 0
+                && matches!(chars[i - 1], 'e' | 'E')
+                && (i < 2 || !(chars[i - 2].is_alphanumeric() || chars[i - 2] == '_'));
             let mut j = i + 1;
             loop {
                 match chars.get(j) {
                     None => break,
+                    // E'...' strings may escape a quote with a backslash.
+                    Some('\\') if escapes => j += 2,
                     Some(&q) if q == c && chars.get(j + 1) == Some(&c) => j += 2,
                     Some(&q) if q == c => {
                         j += 1;
@@ -112,6 +118,7 @@ pub fn split(source: &str) -> Vec<Statement> {
                     Some(_) => j += 1,
                 }
             }
+            let j = j.min(chars.len());
             let piece: String = chars[i..j].iter().collect();
             line += piece.matches('\n').count();
             text.push_str(&piece);

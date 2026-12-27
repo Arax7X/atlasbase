@@ -297,3 +297,8 @@ fn a_dropped_column_beside_a_constraint_is_found() {
 fn adding_a_check_is_not_adding_a_column() {
     assert!(!hits("alter table t add check (a is not null);", "not-null-without-default"));
 }
+
+#[test]
+fn escaped_quote_does_not_hide_the_next_statement() {
+    assert!(hits("select E'it\\'s'; drop table t;", "drop-table"));
+}

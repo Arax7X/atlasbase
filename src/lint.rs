@@ -120,10 +120,7 @@ re!(
     ADD_UNIQUE,
     r" add (?:constraint [^ ]+ )?(?:unique|primary key)"
 );
-re!(
-    ADD_FOREIGN_KEY,
-    r" add (?:constraint [^ ]+ )?foreign key"
-);
+re!(ADD_FOREIGN_KEY, r" add (?:constraint [^ ]+ )?foreign key");
 re!(
     ALTERED,
     &format!(r"^alter table (?:if exists )?(?:only )?{IDENT}")
@@ -138,7 +135,10 @@ re!(
     CREATE_VIEW,
     &format!(r"^create (?:or replace )?view (?:if not exists )?{IDENT}")
 );
-re!(SECURITY_INVOKER, r"security_invoker(?: ?= ?(?:true|on|1|'')| ?[,)])");
+re!(
+    SECURITY_INVOKER,
+    r"security_invoker(?: ?= ?(?:true|on|1|'')| ?[,)])"
+);
 re!(FILENAME, r"^(\d{14})_[A-Za-z0-9_\-]+\.sql$");
 
 /// The statement without anything in brackets, such as subqueries.
@@ -417,10 +417,7 @@ fn check(
             "This locks the table against reads and writes until it is done.".into(),
         );
     }
-    if REFRESH.is_match(s)
-        && !s.contains(" concurrently ")
-        && !s.contains(" with no data")
-    {
+    if REFRESH.is_match(s) && !s.contains(" concurrently ") && !s.contains(" with no data") {
         push(
             findings,
             file,

@@ -325,18 +325,30 @@ fn escaped_quote_does_not_hide_the_next_statement() {
 fn views_need_security_invoker() {
     let rule = "view-without-security-invoker";
     assert!(hits("create view v as select 1;", rule));
-    assert!(!hits("create view v with (security_invoker = true) as select 1;", rule));
+    assert!(!hits(
+        "create view v with (security_invoker = true) as select 1;",
+        rule
+    ));
     assert!(!hits("create view private.v as select 1;", rule));
 }
 
 #[test]
 fn write_policies_open_to_everyone_are_errors() {
     let rule = "open-write-policy";
-    assert!(hits("create policy p on t for insert with check (true);", rule));
+    assert!(hits(
+        "create policy p on t for insert with check (true);",
+        rule
+    ));
     assert!(hits("create policy p on t to anon using (true);", rule));
     assert!(!hits("create policy p on t for select using (true);", rule));
-    assert!(!hits("create policy p on t for insert to authenticated with check (true);", rule));
-    assert!(!hits("create policy p on t for delete using (auth.uid() = owner);", rule));
+    assert!(!hits(
+        "create policy p on t for insert to authenticated with check (true);",
+        rule
+    ));
+    assert!(!hits(
+        "create policy p on t for delete using (auth.uid() = owner);",
+        rule
+    ));
 }
 
 #[test]
@@ -359,7 +371,10 @@ fn unique_constraints_should_use_an_existing_index() {
     let rule = "constraint-builds-index";
     assert!(hits("alter table t add constraint k unique (a);", rule));
     assert!(hits("alter table t add primary key (id);", rule));
-    assert!(!hits("alter table t add constraint k unique using index k_idx;", rule));
+    assert!(!hits(
+        "alter table t add constraint k unique using index k_idx;",
+        rule
+    ));
 }
 
 #[test]
@@ -372,5 +387,8 @@ fn full_vacuum_and_cluster_are_flagged() {
 #[test]
 fn refresh_should_be_concurrent() {
     assert!(hits("refresh materialized view m;", "refresh-blocks-reads"));
-    assert!(!hits("refresh materialized view concurrently m;", "refresh-blocks-reads"));
+    assert!(!hits(
+        "refresh materialized view concurrently m;",
+        "refresh-blocks-reads"
+    ));
 }

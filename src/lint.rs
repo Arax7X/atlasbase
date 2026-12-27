@@ -81,7 +81,7 @@ re!(
 );
 re!(WHERE, r"\bwhere\b");
 re!(TRUNCATE, r"^truncate ");
-re!(DROP_TABLE, r"^drop table ");
+re!(DROP_TABLE, r"^drop (?:table|schema|database) ");
 re!(
     DROP_COLUMN,
     r"^alter table .* drop (?:column )?(?:if exists )?[a-z_]"
@@ -243,7 +243,7 @@ fn check(
             file,
             stmt,
             "drop-table",
-            "This drops a table and its data.".into(),
+            "This drops a table, schema or database and its data.".into(),
         );
     }
     if DROP_COLUMN.is_match(s)

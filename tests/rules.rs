@@ -280,3 +280,9 @@ fn where_inside_a_subquery_does_not_count() {
     assert!(hits("update t set a = (select b from u where u.id = 1);", "unbounded-write"));
     assert!(!hits("delete from t where(id = 1);", "unbounded-write"));
 }
+
+#[test]
+fn dropping_a_schema_is_reported() {
+    assert!(hits("drop schema app cascade;", "drop-table"));
+    assert!(hits("drop database old;", "drop-table"));
+}

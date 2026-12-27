@@ -395,7 +395,10 @@ fn check(
         }
     }
     if let Some(c) = ALTERED.captures(s) {
-        if ADD_UNIQUE.is_match(s)
+        let on_new_column = ADD_COLUMN.is_match(s)
+            && !s.contains(" add constraint")
+            && (s.contains(" unique") || s.contains(" primary key"));
+        if (ADD_UNIQUE.is_match(s) || on_new_column)
             && !s.contains(" using index ")
             && !created_here.contains(&table_key(&c[1]))
         {

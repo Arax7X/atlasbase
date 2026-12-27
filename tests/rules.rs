@@ -392,3 +392,9 @@ fn refresh_should_be_concurrent() {
         "refresh-blocks-reads"
     ));
 }
+
+#[test]
+fn a_new_unique_column_builds_an_index() {
+    assert!(hits("alter table t add column c int unique;", "constraint-builds-index"));
+    assert!(!hits("alter table t add column c int;", "constraint-builds-index"));
+}

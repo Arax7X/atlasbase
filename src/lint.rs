@@ -45,6 +45,7 @@ pub const RULES: &[Rule] = &[
     Rule { id: "view-without-security-invoker", severity: Severity::Warning, summary: "View that runs with its owner's rights", hint: "Add `with (security_invoker = true)` so the reader's row level security policies apply." },
     Rule { id: "open-write-policy", severity: Severity::Error, summary: "Write policy that allows everyone", hint: "Name who may write with `to authenticated` and compare rows with `auth.uid()`." },
     Rule { id: "rename", severity: Severity::Warning, summary: "Table or column renamed", hint: "Code that is still running uses the old name. Add the new one first, move your code, then remove the old one." },
+    Rule { id: "foreign-key-locks", severity: Severity::Warning, summary: "Foreign key checked while the table is locked", hint: "Add it with `not valid`, then run `alter table ... validate constraint` in a later migration." },
     Rule { id: "filename", severity: Severity::Error, summary: "Migration file name isn't `<14-digit timestamp>_<name>.sql`", hint: "Supabase applies migrations in timestamp order, e.g. 20261226120000_add_profiles.sql." },
     Rule { id: "duplicate-version", severity: Severity::Error, summary: "Two migrations share a timestamp", hint: "Give each migration its own timestamp so the order is clear." },
 ];
@@ -110,6 +111,10 @@ re!(
     r"^create (?:or replace )?function .* security definer"
 );
 re!(SEARCH_PATH, r" set search_path");
+re!(
+    ADD_FOREIGN_KEY,
+    r" add (?:constraint [^ ]+ )?foreign key"
+);
 re!(
     ALTERED,
     &format!(r"^alter table (?:if exists )?(?:only )?{IDENT}")
@@ -363,6 +368,20 @@ fn check(
                 stmt,
                 "rename",
                 "Renaming breaks code that still uses the old name.".into(),
+            );
+        }
+    }
+    if let Some(c) = ALTERED.captures(s) {
+        if ADD_FOREIGN_KEY.is_match(s)
+            && !s.contains(" not valid")
+            && !created_here.contains(&table_key(&c[1]))
+        {
+            push(
+                findings,
+                file,
+                stmt,
+                "foreign-key-locks",
+                "Checking every row blocks writes to both tables.".into(),
             );
         }
     }

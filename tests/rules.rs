@@ -346,3 +346,10 @@ fn renames_are_flagged() {
     assert!(hits("alter table t rename a to b;", "rename"));
     assert!(!hits("alter table t rename constraint a to b;", "rename"));
 }
+
+#[test]
+fn foreign_keys_should_be_validated_later() {
+    let add = "alter table t add constraint f foreign key (u) references u (id)";
+    assert!(hits(&format!("{add};"), "foreign-key-locks"));
+    assert!(!hits(&format!("{add} not valid;"), "foreign-key-locks"));
+}

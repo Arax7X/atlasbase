@@ -121,3 +121,7 @@ cargo clippy --all-targets -- -D warnings
 ## License
 
 MIT
+
+## Newer rules
+
+Also checks views without `security_invoker`, write policies open to everyone, renames, locking constraints, `VACUUM FULL` and blocking refreshes.

@@ -54,6 +54,7 @@ pub const RULES: &[Rule] = &[
     Rule { id: "drop-cascade", severity: Severity::Warning, summary: "DROP with CASCADE", hint: "Run it without CASCADE first: Postgres lists what depends on it. Then drop those by name." },
     Rule { id: "trigger-disabled", severity: Severity::Warning, summary: "Triggers turned off", hint: "Disable only the one you need: `alter table t disable trigger name;` and `alter table t enable trigger name;` in the same migration." },
     Rule { id: "reindex-not-concurrent", severity: Severity::Warning, summary: "Index rebuilt without CONCURRENTLY", hint: "Use `reindex index concurrently`, in its own migration." },
+    Rule { id: "explicit-lock", severity: Severity::Warning, summary: "Table locked by hand", hint: "Let the statement take the lock it needs, or set `lock_timeout` so a busy table cannot stall the deploy." },
     Rule { id: "filename", severity: Severity::Error, summary: "Migration file name isn't `<14-digit timestamp>_<name>.sql`", hint: "Supabase applies migrations in timestamp order, e.g. 20261226120000_add_profiles.sql." },
     Rule { id: "duplicate-version", severity: Severity::Error, summary: "Two migrations share a timestamp", hint: "Give each migration its own timestamp so the order is clear." },
 ];
@@ -517,6 +518,15 @@ fn check(
             stmt,
             "reindex-not-concurrent",
             "Writes wait while the index is rebuilt.".into(),
+        );
+    }
+    if s.starts_with("lock table ") || s.starts_with("lock only ") {
+        push(
+            findings,
+            file,
+            stmt,
+            "explicit-lock",
+            "Other sessions wait until the migration commits.".into(),
         );
     }
     if DISABLE_TRIGGER.is_match(s) {

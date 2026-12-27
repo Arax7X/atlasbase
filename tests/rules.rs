@@ -496,3 +496,19 @@ fn reindex_not_concurrent() {
         assert!(!hits(sql, "reindex-not-concurrent"), "{sql}");
     }
 }
+
+#[test]
+fn explicit_lock() {
+    for sql in [
+        "lock table notes;",
+        "lock table public.notes in exclusive mode;",
+    ] {
+        assert!(hits(sql, "explicit-lock"), "{sql}");
+    }
+    for sql in [
+        "select * from notes for update;",
+        "create table locks (id int);",
+    ] {
+        assert!(!hits(sql, "explicit-lock"), "{sql}");
+    }
+}

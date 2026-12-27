@@ -483,3 +483,16 @@ fn check_on_a_new_column_is_reported() {
         "check-constraint-locks"
     ));
 }
+
+#[test]
+fn reindex_not_concurrent() {
+    for sql in ["reindex index notes_idx;", "reindex table public.notes;"] {
+        assert!(hits(sql, "reindex-not-concurrent"), "{sql}");
+    }
+    for sql in [
+        "reindex index concurrently notes_idx;",
+        "reindex (verbose) table concurrently notes;",
+    ] {
+        assert!(!hits(sql, "reindex-not-concurrent"), "{sql}");
+    }
+}

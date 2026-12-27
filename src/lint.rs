@@ -352,7 +352,7 @@ fn check(
         }
     }
     if OPEN_POLICY.is_match(s) && !s.contains(" for select") && !s.contains(" as restrictive") {
-        let anyone = POLICY_ROLE.captures(s).is_none_or(|c| {
+        let anyone = POLICY_ROLE.captures(s).map_or(true, |c| {
             c[1].split(',')
                 .any(|role| matches!(role.trim(), "anon" | "public"))
         });

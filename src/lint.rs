@@ -275,6 +275,7 @@ fn check(
         && !DEFAULT.is_match(s)
         && !GENERATED.is_match(s)
         && !s.contains(" add constraint")
+        && !s.contains(" add check")
     {
         let table = s.split_whitespace().nth(2).unwrap_or("");
         if !created_here.contains(&table_key(table)) {

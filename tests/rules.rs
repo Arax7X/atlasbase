@@ -286,3 +286,9 @@ fn dropping_a_schema_is_reported() {
     assert!(hits("drop schema app cascade;", "drop-table"));
     assert!(hits("drop database old;", "drop-table"));
 }
+
+#[test]
+fn a_dropped_column_beside_a_constraint_is_found() {
+    assert!(hits("alter table t drop constraint c, drop column a;", "drop-column"));
+    assert!(!hits("alter table t alter column a drop not null;", "drop-column"));
+}

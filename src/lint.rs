@@ -84,9 +84,8 @@ re!(TRUNCATE, r"^truncate ");
 re!(DROP_TABLE, r"^drop (?:table|schema|database) ");
 re!(
     DROP_COLUMN,
-    r"^alter table .* drop (?:column )?(?:if exists )?[a-z_]"
+    r"\bdrop (?:column )?(?:if exists )?([a-z_][a-z0-9_]*)"
 );
-re!(DROP_CONSTRAINT, r" drop constraint ");
 re!(
     TYPE_CHANGE,
     r"^alter table .* alter (?:column )?[a-z_][a-z0-9_]* (?:set data )?type "
@@ -246,10 +245,13 @@ fn check(
             "This drops a table, schema or database and its data.".into(),
         );
     }
-    if DROP_COLUMN.is_match(s)
-        && !DROP_CONSTRAINT.is_match(s)
-        && !s.contains(" drop default")
-        && !s.contains(" drop not null")
+    if s.starts_with("alter table ")
+        && DROP_COLUMN.captures_iter(s).any(|c| {
+            !matches!(
+                &c[1],
+                "constraint" | "default" | "not" | "expression" | "identity"
+            )
+        })
     {
         push(
             findings,

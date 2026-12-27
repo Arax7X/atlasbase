@@ -143,13 +143,18 @@ re!(
     SECURITY_INVOKER,
     r"security_invoker(?: ?= ?(?:true|on|1|'')| ?[,)])"
 );
-re!(
-    SET_NOT_NULL,
-    r"^alter table .* alter (?:column )?[a-z_][a-z0-9_]* set not null"
-);
 re!(ADD_CHECK, r" add (?:constraint [^ ]+ )?check ?\(");
 re!(DROP_CASCADE, r"^(?:drop |alter table .* drop ).* cascade\b");
 re!(DISABLE_TRIGGER, r"^alter table .* disable trigger ");
+re!(
+    NOT_NULL_CHECK,
+    r" add constraint ([a-z_][a-z0-9_]*) check ?\( ?([a-z_][a-z0-9_]*) is not null ?\)"
+);
+re!(VALIDATE, r" validate constraint ([a-z_][a-z0-9_]*)");
+re!(
+    NOT_NULL_COLUMN,
+    r" alter (?:column )?([a-z_][a-z0-9_]*) set not null"
+);
 re!(FILENAME, r"^(\d{14})_[A-Za-z0-9_\-]+\.sql$");
 
 /// The statement without anything in brackets, such as subqueries.
@@ -186,6 +191,10 @@ pub struct State {
     pending_rls: BTreeMap<String, (String, usize)>,
     has_rls: BTreeSet<String>,
     created: BTreeSet<String>,
+    /// `check (col is not null)` constraints by table and name, until validated.
+    unproven: BTreeMap<(String, String), String>,
+    /// Columns a validated check already covers, so SET NOT NULL skips the scan.
+    proven: BTreeSet<(String, String)>,
 }
 
 pub fn lint_source(file: &str, source: &str, state: &mut State) -> Vec<Finding> {
@@ -441,7 +450,25 @@ fn check(
         );
     }
     if let Some(c) = ALTERED.captures(s) {
-        if SET_NOT_NULL.is_match(s) && !created_here.contains(&table_key(&c[1])) {
+        let table = table_key(&c[1]);
+        for check in NOT_NULL_CHECK.captures_iter(s) {
+            let column = check[2].to_string();
+            state
+                .unproven
+                .insert((table.clone(), check[1].to_string()), column);
+        }
+        for valid in VALIDATE.captures_iter(s) {
+            if let Some(column) = state
+                .unproven
+                .remove(&(table.clone(), valid[1].to_string()))
+            {
+                state.proven.insert((table.clone(), column));
+            }
+        }
+        let scans = NOT_NULL_COLUMN
+            .captures_iter(s)
+            .any(|n| !state.proven.contains(&(table.clone(), n[1].to_string())));
+        if scans && !created_here.contains(&table) {
             push(
                 findings,
                 file,

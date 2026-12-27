@@ -460,3 +460,18 @@ fn replacing_a_foreign_key_is_not_a_cascading_drop() {
     let sql = "alter table a drop constraint f, add constraint f foreign key (b) references b on delete cascade not valid;";
     assert!(!hits(sql, "drop-cascade"));
 }
+
+#[test]
+fn a_validated_check_makes_set_not_null_safe() {
+    let add = "alter table users add constraint c check (name is not null) not valid;";
+    let validate = "alter table users validate constraint c;";
+    let set = "alter table users alter column name set not null;";
+    assert!(!hits(
+        &format!("{add}{validate}{set}"),
+        "set-not-null-scans"
+    ));
+    assert!(
+        hits(&format!("{add}{set}"), "set-not-null-scans"),
+        "not validated yet"
+    );
+}

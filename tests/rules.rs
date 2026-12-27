@@ -328,3 +328,13 @@ fn views_need_security_invoker() {
     assert!(!hits("create view v with (security_invoker = true) as select 1;", rule));
     assert!(!hits("create view private.v as select 1;", rule));
 }
+
+#[test]
+fn write_policies_open_to_everyone_are_errors() {
+    let rule = "open-write-policy";
+    assert!(hits("create policy p on t for insert with check (true);", rule));
+    assert!(hits("create policy p on t to anon using (true);", rule));
+    assert!(!hits("create policy p on t for select using (true);", rule));
+    assert!(!hits("create policy p on t for insert to authenticated with check (true);", rule));
+    assert!(!hits("create policy p on t for delete using (auth.uid() = owner);", rule));
+}

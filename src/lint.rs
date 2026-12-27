@@ -43,6 +43,7 @@ pub const RULES: &[Rule] = &[
     Rule { id: "grant-to-anon", severity: Severity::Warning, summary: "Privileges granted to anon or public", hint: "Signed-out users get this access. Make sure row level security policies limit what they can do." },
     Rule { id: "security-definer-search-path", severity: Severity::Warning, summary: "SECURITY DEFINER function without a fixed search_path", hint: "Add `set search_path = ''` (and schema-qualify names) so the function can't be tricked into running someone else's objects." },
     Rule { id: "view-without-security-invoker", severity: Severity::Warning, summary: "View that runs with its owner's rights", hint: "Add `with (security_invoker = true)` so the reader's row level security policies apply." },
+    Rule { id: "open-write-policy", severity: Severity::Error, summary: "Write policy that allows everyone", hint: "Name who may write with `to authenticated` and compare rows with `auth.uid()`." },
     Rule { id: "filename", severity: Severity::Error, summary: "Migration file name isn't `<14-digit timestamp>_<name>.sql`", hint: "Supabase applies migrations in timestamp order, e.g. 20261226120000_add_profiles.sql." },
     Rule { id: "duplicate-version", severity: Severity::Error, summary: "Two migrations share a timestamp", hint: "Give each migration its own timestamp so the order is clear." },
 ];
@@ -108,6 +109,11 @@ re!(
     r"^create (?:or replace )?function .* security definer"
 );
 re!(SEARCH_PATH, r" set search_path");
+re!(
+    OPEN_POLICY,
+    r"^create policy .*(?:using|with check) ?\( ?true ?\)"
+);
+re!(POLICY_ROLE, r" to ([a-z_·, ]+?)(?: using| with check|$)");
 re!(
     CREATE_VIEW,
     &format!(r"^create (?:or replace )?view (?:if not exists )?{IDENT}")
@@ -322,6 +328,21 @@ fn check(
                 stmt,
                 "view-without-security-invoker",
                 format!("{key} ignores the row level security of the person reading it."),
+            );
+        }
+    }
+    if OPEN_POLICY.is_match(s) && !s.contains(" for select") && !s.contains(" as restrictive") {
+        let anyone = POLICY_ROLE.captures(s).is_none_or(|c| {
+            c[1].split(',')
+                .any(|role| matches!(role.trim(), "anon" | "public"))
+        });
+        if anyone {
+            push(
+                findings,
+                file,
+                stmt,
+                "open-write-policy",
+                "This policy lets signed-out users change rows.".into(),
             );
         }
     }

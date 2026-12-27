@@ -454,3 +454,9 @@ fn disabled_triggers_are_reported() {
         "trigger-disabled"
     ));
 }
+
+#[test]
+fn replacing_a_foreign_key_is_not_a_cascading_drop() {
+    let sql = "alter table a drop constraint f, add constraint f foreign key (b) references b on delete cascade not valid;";
+    assert!(!hits(sql, "drop-cascade"));
+}

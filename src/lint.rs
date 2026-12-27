@@ -465,7 +465,10 @@ fn check(
             );
         }
     }
-    if DROP_CASCADE.is_match(s) {
+    let without_actions = s
+        .replace(" on delete cascade", "")
+        .replace(" on update cascade", "");
+    if DROP_CASCADE.is_match(&without_actions) {
         push(
             findings,
             file,

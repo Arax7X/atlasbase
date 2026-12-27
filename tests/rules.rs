@@ -353,3 +353,11 @@ fn foreign_keys_should_be_validated_later() {
     assert!(hits(&format!("{add};"), "foreign-key-locks"));
     assert!(!hits(&format!("{add} not valid;"), "foreign-key-locks"));
 }
+
+#[test]
+fn unique_constraints_should_use_an_existing_index() {
+    let rule = "constraint-builds-index";
+    assert!(hits("alter table t add constraint k unique (a);", rule));
+    assert!(hits("alter table t add primary key (id);", rule));
+    assert!(!hits("alter table t add constraint k unique using index k_idx;", rule));
+}

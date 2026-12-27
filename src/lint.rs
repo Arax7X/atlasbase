@@ -70,9 +70,7 @@ re!(
 );
 re!(
     DISABLE_RLS,
-    &format!(
-        r"^alter table (?:if exists )?(?:only )?{IDENT} disable row level security"
-    )
+    &format!(r"^alter table (?:if exists )?(?:only )?{IDENT} disable row level security")
 );
 re!(DELETE, r"^(?:with .* )?delete from ");
 re!(

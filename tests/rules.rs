@@ -271,13 +271,22 @@ fn quoted_names_with_spaces_are_not_cut_short() {
 
 #[test]
 fn no_force_is_not_disable() {
-    assert!(!hits("alter table notes no force row level security;", "rls-disabled"));
-    assert!(hits("alter table notes disable row level security;", "rls-disabled"));
+    assert!(!hits(
+        "alter table notes no force row level security;",
+        "rls-disabled"
+    ));
+    assert!(hits(
+        "alter table notes disable row level security;",
+        "rls-disabled"
+    ));
 }
 
 #[test]
 fn where_inside_a_subquery_does_not_count() {
-    assert!(hits("update t set a = (select b from u where u.id = 1);", "unbounded-write"));
+    assert!(hits(
+        "update t set a = (select b from u where u.id = 1);",
+        "unbounded-write"
+    ));
     assert!(!hits("delete from t where(id = 1);", "unbounded-write"));
 }
 
@@ -289,13 +298,22 @@ fn dropping_a_schema_is_reported() {
 
 #[test]
 fn a_dropped_column_beside_a_constraint_is_found() {
-    assert!(hits("alter table t drop constraint c, drop column a;", "drop-column"));
-    assert!(!hits("alter table t alter column a drop not null;", "drop-column"));
+    assert!(hits(
+        "alter table t drop constraint c, drop column a;",
+        "drop-column"
+    ));
+    assert!(!hits(
+        "alter table t alter column a drop not null;",
+        "drop-column"
+    ));
 }
 
 #[test]
 fn adding_a_check_is_not_adding_a_column() {
-    assert!(!hits("alter table t add check (a is not null);", "not-null-without-default"));
+    assert!(!hits(
+        "alter table t add check (a is not null);",
+        "not-null-without-default"
+    ));
 }
 
 #[test]

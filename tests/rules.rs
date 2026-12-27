@@ -368,3 +368,9 @@ fn full_vacuum_and_cluster_are_flagged() {
     assert!(hits("cluster t using t_pkey;", "table-rewrite"));
     assert!(!hits("vacuum analyze t;", "table-rewrite"));
 }
+
+#[test]
+fn refresh_should_be_concurrent() {
+    assert!(hits("refresh materialized view m;", "refresh-blocks-reads"));
+    assert!(!hits("refresh materialized view concurrently m;", "refresh-blocks-reads"));
+}

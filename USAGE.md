@@ -129,3 +129,5 @@ Also checks views without `security_invoker`, write policies open to everyone, r
 ## Newer lock and safety rules
 
 `set-not-null-scans`, `check-constraint-locks`, `drop-cascade` and `trigger-disabled` are warnings. Silence one statement with `-- atlasbase: allow <rule>`.
+
+`reindex-not-concurrent`, `explicit-lock` warn about statements that can stall a busy database. Silence one with `-- atlasbase: allow <rule>`.

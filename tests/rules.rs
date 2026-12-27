@@ -512,3 +512,19 @@ fn explicit_lock() {
         assert!(!hits(sql, "explicit-lock"), "{sql}");
     }
 }
+
+#[test]
+fn drop_index_not_concurrent() {
+    for sql in [
+        "drop index notes_idx;",
+        "drop index if exists public.notes_idx;",
+    ] {
+        assert!(hits(sql, "drop-index-not-concurrent"), "{sql}");
+    }
+    for sql in [
+        "drop index concurrently notes_idx;",
+        "drop index concurrently if exists notes_idx;",
+    ] {
+        assert!(!hits(sql, "drop-index-not-concurrent"), "{sql}");
+    }
+}

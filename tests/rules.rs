@@ -26,10 +26,13 @@ fn rls_missing_and_fixed() {
         "create table notes (id int); alter table notes enable row level security;",
         "rls-missing"
     ));
-    assert!(!hits(
-        "create table public.notes (id int); alter table public.notes force row level security;",
-        "rls-missing"
-    ));
+    assert!(
+        hits(
+            "create table public.notes (id int); alter table public.notes force row level security;",
+            "rls-missing"
+        ),
+        "force only applies to the owner and does not turn it on"
+    );
     assert!(
         !hits("create table private.audit (id int);", "rls-missing"),
         "non-exposed schemas are fine"

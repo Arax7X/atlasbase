@@ -66,7 +66,7 @@ re!(
 );
 re!(
     ENABLE_RLS,
-    &format!(r"^alter table (?:if exists )?(?:only )?{IDENT} (?:force|enable) row level security")
+    &format!(r"^alter table (?:if exists )?(?:only )?{IDENT} enable row level security")
 );
 re!(
     DISABLE_RLS,

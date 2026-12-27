@@ -42,6 +42,7 @@ pub const RULES: &[Rule] = &[
     Rule { id: "index-not-concurrent", severity: Severity::Warning, summary: "Index built without CONCURRENTLY", hint: "Use `create index concurrently` in its own migration." },
     Rule { id: "grant-to-anon", severity: Severity::Warning, summary: "Privileges granted to anon or public", hint: "Signed-out users get this access. Make sure row level security policies limit what they can do." },
     Rule { id: "security-definer-search-path", severity: Severity::Warning, summary: "SECURITY DEFINER function without a fixed search_path", hint: "Add `set search_path = ''` (and schema-qualify names) so the function can't be tricked into running someone else's objects." },
+    Rule { id: "view-without-security-invoker", severity: Severity::Warning, summary: "View that runs with its owner's rights", hint: "Add `with (security_invoker = true)` so the reader's row level security policies apply." },
     Rule { id: "filename", severity: Severity::Error, summary: "Migration file name isn't `<14-digit timestamp>_<name>.sql`", hint: "Supabase applies migrations in timestamp order, e.g. 20261226120000_add_profiles.sql." },
     Rule { id: "duplicate-version", severity: Severity::Error, summary: "Two migrations share a timestamp", hint: "Give each migration its own timestamp so the order is clear." },
 ];
@@ -107,6 +108,11 @@ re!(
     r"^create (?:or replace )?function .* security definer"
 );
 re!(SEARCH_PATH, r" set search_path");
+re!(
+    CREATE_VIEW,
+    &format!(r"^create (?:or replace )?view (?:if not exists )?{IDENT}")
+);
+re!(SECURITY_INVOKER, r"security_invoker(?: ?= ?(?:true|on|1|'')| ?[,)])");
 re!(FILENAME, r"^(\d{14})_[A-Za-z0-9_\-]+\.sql$");
 
 /// The statement without anything in brackets, such as subqueries.
@@ -306,6 +312,18 @@ fn check(
             "grant-to-anon",
             format!("Grants privileges to the `{}` role.", &c[1]),
         );
+    }
+    if let Some(c) = CREATE_VIEW.captures(s) {
+        let key = table_key(&c[1]);
+        if EXPOSED.contains(&schema_of(&key)) && !SECURITY_INVOKER.is_match(s) {
+            push(
+                findings,
+                file,
+                stmt,
+                "view-without-security-invoker",
+                format!("{key} ignores the row level security of the person reading it."),
+            );
+        }
     }
     if DEFINER.is_match(s) && !SEARCH_PATH.is_match(s) {
         push(

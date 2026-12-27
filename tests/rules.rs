@@ -320,3 +320,11 @@ fn adding_a_check_is_not_adding_a_column() {
 fn escaped_quote_does_not_hide_the_next_statement() {
     assert!(hits("select E'it\\'s'; drop table t;", "drop-table"));
 }
+
+#[test]
+fn views_need_security_invoker() {
+    let rule = "view-without-security-invoker";
+    assert!(hits("create view v as select 1;", rule));
+    assert!(!hits("create view v with (security_invoker = true) as select 1;", rule));
+    assert!(!hits("create view private.v as select 1;", rule));
+}

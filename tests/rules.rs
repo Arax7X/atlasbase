@@ -420,3 +420,16 @@ fn set_not_null_on_an_existing_table() {
         "set-not-null-scans"
     ));
 }
+
+#[test]
+fn check_constraint_needs_not_valid() {
+    let rule = "check-constraint-locks";
+    assert!(hits(
+        "alter table t add constraint positive check (n > 0);",
+        rule
+    ));
+    assert!(!hits(
+        "alter table t add constraint positive check (n > 0) not valid;",
+        rule
+    ));
+}

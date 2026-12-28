@@ -528,3 +528,8 @@ fn drop_index_not_concurrent() {
         assert!(!hits(sql, "drop-index-not-concurrent"), "{sql}");
     }
 }
+
+#[test]
+fn lock_without_table_keyword() {
+    assert!(hits("lock notes in exclusive mode;", "explicit-lock"));
+}

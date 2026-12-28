@@ -521,7 +521,7 @@ fn check(
             "Writes wait while the index is rebuilt.".into(),
         );
     }
-    if s.starts_with("lock table ") || s.starts_with("lock only ") {
+    if s.starts_with("lock ") {
         push(
             findings,
             file,

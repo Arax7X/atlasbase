@@ -411,8 +411,8 @@ fn check(
             );
         }
     }
-    // USAGE on a schema only lets a role look inside it; rows stay behind their own grants.
-    let schema_usage = s.starts_with("grant usage on schema ");
+    // Supabase grants USAGE on `public` by default; it lets a role look inside, not read rows.
+    let schema_usage = s.starts_with("grant usage on schema public to ");
     if let Some(c) = GRANT_ANON.captures(s).filter(|_| !schema_usage) {
         push(
             findings,

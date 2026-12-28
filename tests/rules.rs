@@ -533,3 +533,19 @@ fn drop_index_not_concurrent() {
 fn lock_without_table_keyword() {
     assert!(hits("lock notes in exclusive mode;", "explicit-lock"));
 }
+
+#[test]
+fn writes_inside_with_clauses_need_where() {
+    for sql in [
+        "with gone as (delete from logs returning *) select count(*) from gone;",
+        "with a as (select 1), b as ( update notes set seen = true returning id) select * from b;",
+    ] {
+        assert!(hits(sql, "unbounded-write"), "{sql}");
+    }
+    for sql in [
+        "with gone as (delete from logs where id = 1 returning *) select * from gone;",
+        "with a as (update notes set n = (select 1) where id = 2 returning id) select * from a;",
+    ] {
+        assert!(!hits(sql, "unbounded-write"), "{sql}");
+    }
+}

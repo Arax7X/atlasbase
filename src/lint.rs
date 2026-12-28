@@ -92,6 +92,10 @@ re!(
     r"^(?:with .* )?update [^ ]+(?: as [a-z_]+| [a-z_]+)? set "
 );
 re!(WHERE, r"\bwhere\b");
+re!(
+    CTE_WRITE,
+    r"\( ?(?:delete from |update [^ ()]+(?: as [a-z_]+| [a-z_]+)? set )"
+);
 re!(TRUNCATE, r"^truncate ");
 re!(DROP_TABLE, r"^drop (?:table|schema|database) ");
 re!(
@@ -160,6 +164,24 @@ re!(
     r" alter (?:column )?([a-z_][a-z0-9_]*) set not null"
 );
 re!(FILENAME, r"^(\d{14})_[A-Za-z0-9_\-]+\.sql$");
+
+/// The text from an opening bracket up to the bracket that closes it.
+fn inside_bracket(s: &str) -> &str {
+    let mut depth = 0usize;
+    for (i, c) in s.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &s[1..i];
+                }
+            }
+            _ => {}
+        }
+    }
+    s.get(1..).unwrap_or("")
+}
 
 /// The statement without anything in brackets, such as subqueries.
 fn outside_brackets(s: &str) -> String {
@@ -280,6 +302,25 @@ fn check(
             "unbounded-write",
             format!("{verb} without WHERE changes every row."),
         );
+    }
+    // A `with x as (delete from ...)` step writes too, whatever comes after it.
+    for found in CTE_WRITE.find_iter(s) {
+        let inner = inside_bracket(&s[found.start()..]);
+        if !WHERE.is_match(&outside_brackets(inner)) {
+            let verb = if inner.trim_start().starts_with("delete") {
+                "DELETE"
+            } else {
+                "UPDATE"
+            };
+            push(
+                findings,
+                file,
+                stmt,
+                "unbounded-write",
+                format!("{verb} without WHERE changes every row."),
+            );
+            break;
+        }
     }
     if TRUNCATE.is_match(s) {
         push(

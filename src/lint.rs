@@ -79,6 +79,14 @@ re!(
     &format!(r"^create (?:unlogged )?table (?:if not exists )?{IDENT}")
 );
 re!(
+    CREATE_TEMP,
+    &format!(r"^create (?:global |local )?temp(?:orary)? table (?:if not exists )?{IDENT}")
+);
+re!(
+    DROP_TABLE_NAMES,
+    r"^drop table (?:if exists )?(.+?)(?: cascade| restrict)?$"
+);
+re!(
     ENABLE_RLS,
     &format!(r"^alter table (?:if exists )?(?:only )?{IDENT} enable row level security")
 );
@@ -273,6 +281,9 @@ fn check(
             state.pending_rls.insert(key, (file.to_string(), stmt.line));
         }
     }
+    if let Some(c) = CREATE_TEMP.captures(s) {
+        created_here.insert(table_key(&c[1]));
+    }
     if let Some(c) = ENABLE_RLS.captures(s) {
         let key = table_key(&c[1]);
         state.pending_rls.remove(&key);
@@ -331,7 +342,12 @@ fn check(
             "TRUNCATE removes every row.".into(),
         );
     }
-    if DROP_TABLE.is_match(s) {
+    // Dropping a table this same migration made loses no data.
+    let only_own_tables = DROP_TABLE_NAMES.captures(s).is_some_and(|c| {
+        c[1].split(',')
+            .all(|name| created_here.contains(&table_key(name.trim())))
+    });
+    if DROP_TABLE.is_match(s) && !only_own_tables {
         push(
             findings,
             file,

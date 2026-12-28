@@ -562,3 +562,20 @@ fn schema_usage_grant_is_not_flagged() {
     ));
     assert!(hits("grant select on notes to anon;", "grant-to-anon"));
 }
+
+#[test]
+fn dropping_a_table_made_in_the_same_migration_is_fine() {
+    for sql in [
+        "create temp table scratch (id int); drop table scratch;",
+        "create temporary table if not exists a (id int); create temp table b (id int); drop table if exists a, b cascade;",
+        "create table staging (id int); drop table public.staging;",
+    ] {
+        assert!(!hits(sql, "drop-table"), "{sql}");
+    }
+    for sql in [
+        "drop table notes; create table notes (id int);",
+        "create temp table a (id int); drop table a, notes;",
+    ] {
+        assert!(hits(sql, "drop-table"), "{sql}");
+    }
+}

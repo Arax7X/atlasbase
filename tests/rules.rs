@@ -549,3 +549,16 @@ fn writes_inside_with_clauses_need_where() {
         assert!(!hits(sql, "unbounded-write"), "{sql}");
     }
 }
+
+#[test]
+fn schema_usage_grant_is_not_flagged() {
+    assert!(!hits(
+        "grant usage on schema public to anon, authenticated;",
+        "grant-to-anon"
+    ));
+    assert!(hits(
+        "grant create on schema public to anon;",
+        "grant-to-anon"
+    ));
+    assert!(hits("grant select on notes to anon;", "grant-to-anon"));
+}

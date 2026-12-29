@@ -642,3 +642,20 @@ fn a_view_fixed_or_dropped_later_is_not_flagged() {
         rule
     ));
 }
+
+#[test]
+fn writing_to_a_table_made_in_the_same_migration_is_fine() {
+    for sql in [
+        "create temp table tmp (id int); update tmp set id = 1; delete from tmp;",
+        "create table private.staging (id int); truncate table private.staging;",
+    ] {
+        assert!(rules_hit(sql).is_empty(), "{sql}: {:?}", rules_hit(sql));
+    }
+    for sql in [
+        "create table if not exists private.notes (id int); delete from private.notes;",
+        "create temp table tmp (id int); truncate tmp, notes;",
+        "create temp table tmp (id int); delete from notes;",
+    ] {
+        assert!(!rules_hit(sql).is_empty(), "{sql}");
+    }
+}

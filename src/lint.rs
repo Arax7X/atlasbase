@@ -97,6 +97,13 @@ re!(
     r"\( ?(?:delete from |update [^ ()]+(?: as [a-z_]+| [a-z_]+)? set )"
 );
 re!(TRUNCATE, r"^truncate ");
+// A statement that writes to exactly one table.
+re!(
+    WRITE_TARGET,
+    &format!(
+        r"^(?:delete from |update |truncate (?:table )?)(?:only )?{IDENT}(?: restart identity| cascade| restrict| where | set | as | [a-z_]+ set |$)"
+    )
+);
 re!(DROP_TABLE, r"^drop (?:table|schema|database) ");
 re!(
     DROP_COLUMN,
@@ -250,7 +257,8 @@ pub struct State {
     /// Views still running with their owner's rights.
     owner_views: BTreeMap<String, (String, usize)>,
     has_rls: BTreeSet<String>,
-    created: BTreeSet<String>,
+    /// Tables this migration certainly made, so their rows are its own.
+    fresh: BTreeSet<String>,
     /// `check (col is not null)` constraints by table and name, until validated.
     unproven: BTreeMap<(String, String), String>,
     /// Columns a validated check already covers, so SET NOT NULL skips the scan.
@@ -260,6 +268,7 @@ pub struct State {
 pub fn lint_source(file: &str, source: &str, state: &mut State) -> Vec<Finding> {
     let mut findings = Vec::new();
     let mut created_here = BTreeSet::new();
+    state.fresh.clear();
     for stmt in split(source) {
         check(file, &stmt, state, &mut created_here, &mut findings);
     }
@@ -299,7 +308,9 @@ fn check(
     if let Some(c) = CREATE_TABLE.captures(s) {
         let key = table_key(&c[1]);
         created_here.insert(key.clone());
-        state.created.insert(key.clone());
+        if !s.contains(" if not exists ") {
+            state.fresh.insert(key.clone());
+        }
         if EXPOSED.contains(&schema_of(&key))
             && !state.has_rls.contains(&key)
             && !stmt.allow.iter().any(|a| a == "rls-missing")
@@ -309,6 +320,7 @@ fn check(
     }
     if let Some(c) = CREATE_TEMP.captures(s) {
         created_here.insert(table_key(&c[1]));
+        state.fresh.insert(table_key(&c[1]));
     }
     follow_tables(s, state, created_here);
     if let Some(c) = ALTERED.captures(s) {
@@ -329,7 +341,13 @@ fn check(
             }
         }
     }
-    if (DELETE.is_match(s) || UPDATE.is_match(s)) && !WHERE.is_match(&outside_brackets(s)) {
+    let own_rows = WRITE_TARGET
+        .captures(s)
+        .is_some_and(|c| state.fresh.contains(&table_key(&c[1])));
+    if (DELETE.is_match(s) || UPDATE.is_match(s))
+        && !WHERE.is_match(&outside_brackets(s))
+        && !own_rows
+    {
         let verb = if DELETE.is_match(s) {
             "DELETE"
         } else {
@@ -362,7 +380,7 @@ fn check(
             break;
         }
     }
-    if TRUNCATE.is_match(s) {
+    if TRUNCATE.is_match(s) && !own_rows {
         push(
             findings,
             file,

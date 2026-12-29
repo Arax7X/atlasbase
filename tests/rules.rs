@@ -579,3 +579,20 @@ fn dropping_a_table_made_in_the_same_migration_is_fine() {
         assert!(hits(sql, "drop-table"), "{sql}");
     }
 }
+
+#[test]
+fn row_level_security_follows_dropped_and_renamed_tables() {
+    for sql in [
+        "create table old (id int); drop table old;",
+        "create table a (id int); alter table a rename to b; alter table b enable row level security;",
+        "create table a (id int); alter table a set schema private;",
+    ] {
+        assert!(!hits(sql, "rls-missing"), "{sql}");
+    }
+    for sql in [
+        "create table a (id int); alter table a rename to b;",
+        "create table a (id int); alter table a enable row level security; drop table a; create table a (id int);",
+    ] {
+        assert!(hits(sql, "rls-missing"), "{sql}");
+    }
+}

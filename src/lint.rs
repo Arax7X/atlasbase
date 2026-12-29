@@ -144,6 +144,12 @@ re!(
     ALTERED,
     &format!(r"^alter table (?:if exists )?(?:only )?{IDENT}")
 );
+re!(
+    MOVE_TABLE,
+    &format!(
+        r"^alter table (?:if exists )?(?:only )?{IDENT} (rename to|set schema) ([a-z_][a-z0-9_$·]*)"
+    )
+);
 re!(RENAME, r" rename (?:to|column|[a-z_][a-z0-9_·]* to) ");
 re!(
     OPEN_POLICY,
@@ -284,6 +290,7 @@ fn check(
     if let Some(c) = CREATE_TEMP.captures(s) {
         created_here.insert(table_key(&c[1]));
     }
+    follow_tables(s, state, created_here);
     if let Some(c) = ENABLE_RLS.captures(s) {
         let key = table_key(&c[1]);
         state.pending_rls.remove(&key);
@@ -615,6 +622,38 @@ fn check(
             "security-definer-search-path",
             "SECURITY DEFINER function without `set search_path`.".into(),
         );
+    }
+}
+
+/// Keeps the row level security bookkeeping right when a table is dropped,
+/// renamed or moved to another schema.
+fn follow_tables(s: &str, state: &mut State, created_here: &mut BTreeSet<String>) {
+    if let Some(c) = DROP_TABLE_NAMES.captures(s) {
+        for name in c[1].split(',') {
+            let key = table_key(name.trim());
+            state.pending_rls.remove(&key);
+            state.has_rls.remove(&key);
+        }
+    }
+    let Some(c) = MOVE_TABLE.captures(s) else {
+        return;
+    };
+    let old = table_key(&c[1]);
+    let bare = old.rsplit('.').next().unwrap_or_default();
+    let new = match &c[2] {
+        "rename to" => format!("{}.{}", schema_of(&old), &c[3]),
+        _ => format!("{}.{bare}", &c[3]),
+    };
+    if let Some(at) = state.pending_rls.remove(&old) {
+        if EXPOSED.contains(&schema_of(&new)) {
+            state.pending_rls.insert(new.clone(), at);
+        }
+    }
+    if state.has_rls.remove(&old) {
+        state.has_rls.insert(new.clone());
+    }
+    if created_here.remove(&old) {
+        created_here.insert(new);
     }
 }
 

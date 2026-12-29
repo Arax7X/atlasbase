@@ -596,3 +596,21 @@ fn row_level_security_follows_dropped_and_renamed_tables() {
         assert!(hits(sql, "rls-missing"), "{sql}");
     }
 }
+
+#[test]
+fn each_added_column_is_checked_for_its_own_default() {
+    let rule = "not-null-without-default";
+    assert!(hits(
+        "alter table t add column a int default 0, add column b int not null;",
+        rule
+    ));
+    for sql in [
+        "alter table t add column a text, alter column b set not null;",
+        "alter table t add column a text, alter column b drop not null;",
+        "alter table t add column a text check (a is not null);",
+        "alter table t add column id bigserial not null;",
+        "alter table t add column a numeric(10, 2) not null default 0;",
+    ] {
+        assert!(!hits(sql, rule), "{sql}");
+    }
+}

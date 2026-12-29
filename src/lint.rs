@@ -118,7 +118,13 @@ re!(
     ADD_COLUMN,
     r"^alter table .* add (?:column )?(?:if not exists )?[a-z_]"
 );
+re!(ADDS_COLUMN, r"^add (?:column )?(?:if not exists )?[a-z_]");
+re!(
+    ADDS_CONSTRAINT,
+    r"^add (?:constraint|check|unique|primary key|foreign key|exclude)\b"
+);
 re!(NOT_NULL, r" not null");
+re!(SERIAL, r" (?:small|big)?serial[248]?\b");
 re!(DEFAULT, r" default ");
 re!(GENERATED, r" generated ");
 re!(
@@ -210,6 +216,21 @@ fn outside_brackets(s: &str) -> String {
             depth == 1 && c == '('
         })
         .collect()
+}
+
+/// The comma-separated actions of one `alter table`.
+fn actions(rest: &str) -> Vec<&str> {
+    let mut depth = 0usize;
+    rest.split(|c| {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        c == ',' && depth == 0
+    })
+    .map(str::trim)
+    .collect()
 }
 
 fn table_key(name: &str) -> String {
@@ -388,15 +409,19 @@ fn check(
             "Changing a column's type can lock and rewrite the table.".into(),
         );
     }
-    if ADD_COLUMN.is_match(s)
-        && NOT_NULL.is_match(s)
-        && !DEFAULT.is_match(s)
-        && !GENERATED.is_match(s)
-        && !s.contains(" add constraint")
-        && !s.contains(" add check")
-    {
-        let table = s.split_whitespace().nth(2).unwrap_or("");
-        if !created_here.contains(&table_key(table)) {
+    if let Some(c) = ALTERED.captures(s) {
+        // Each action is judged alone: a DEFAULT on one column says nothing
+        // about the next one.
+        let needs_value = actions(&s[c[0].len()..]).iter().any(|action| {
+            let plain = outside_brackets(action);
+            ADDS_COLUMN.is_match(&plain)
+                && !ADDS_CONSTRAINT.is_match(&plain)
+                && NOT_NULL.is_match(&plain)
+                && !DEFAULT.is_match(&plain)
+                && !GENERATED.is_match(&plain)
+                && !SERIAL.is_match(&plain)
+        });
+        if needs_value && !created_here.contains(&table_key(&c[1])) {
             push(
                 findings,
                 file,

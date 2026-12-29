@@ -172,3 +172,20 @@ fn lint_markdown_table() {
     );
     assert!(text.contains("| error | 20261205140000_create_orders.sql:1 | rls-missing |"));
 }
+
+#[test]
+fn lint_sarif_log() {
+    let out = atlasbase()
+        .args(["lint", "--sarif", "examples/supabase/migrations"])
+        .output()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let run = &v["runs"][0];
+    assert_eq!(run["results"].as_array().unwrap().len(), 7);
+    let first = &run["results"][0];
+    assert_eq!(first["ruleId"], "rls-missing");
+    assert_eq!(
+        first["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+        "examples/supabase/migrations/20261205140000_create_orders.sql"
+    );
+}

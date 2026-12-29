@@ -35,6 +35,9 @@ enum Commands {
         /// Print the findings as a table for a pull request comment
         #[arg(long, conflicts_with_all = ["json", "github"])]
         markdown: bool,
+        /// Print SARIF 2.1.0 for GitHub code scanning
+        #[arg(long, conflicts_with_all = ["json", "github", "markdown"])]
+        sarif: bool,
         /// Only report files added or changed since this Git commit or branch
         #[arg(long, value_name = "REF")]
         changed_since: Option<String>,
@@ -62,9 +65,12 @@ async fn main() -> ExitCode {
             strict,
             github,
             markdown,
+            sarif,
             changed_since,
         } => {
-            let format = if markdown {
+            let format = if sarif {
+                Format::Sarif
+            } else if markdown {
                 Format::Markdown
             } else if github {
                 Format::Github
@@ -95,6 +101,7 @@ enum Format {
     Json,
     Github,
     Markdown,
+    Sarif,
 }
 
 fn lint(
@@ -147,6 +154,12 @@ fn lint(
         println!(
             "{} file(s) checked: {} error(s), {} warning(s).",
             report.files, report.errors, report.warnings
+        );
+    } else if format == Format::Sarif {
+        let log = github::sarif(&target, &report);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&log).expect("serializable")
         );
     } else if format == Format::Markdown {
         print!("{}", github::markdown(&report));

@@ -135,3 +135,15 @@ Also checks views without `security_invoker`, write policies open to everyone, r
 ## Markdown report
 
 `atlasbase lint --markdown` prints the findings as a table, ready for a pull request comment or a review note.
+
+## GitHub code scanning
+
+```yaml
+- run: atlasbase lint --sarif > atlasbase.sarif
+  continue-on-error: true
+- uses: github/codeql-action/upload-sarif@v3
+  with:
+    sarif_file: atlasbase.sarif
+```
+
+The job needs the `security-events: write` permission.

@@ -23,15 +23,10 @@ pub fn annotation(target: &Path, finding: &Finding) -> String {
         Severity::Error => "error",
         Severity::Warning => "warning",
     };
-    let file = if target.is_dir() {
-        target.join(&finding.file)
-    } else {
-        target.to_path_buf()
-    };
-    let file = file.to_string_lossy().replace('\\', "/");
+    let file = source_file(target, &finding.file);
     format!(
         "::{level} file={},line={},title={}::{}",
-        escape_property(file.trim_start_matches("./")),
+        escape_property(&file),
         finding.line,
         escape_property(&format!("atlasbase: {}", finding.rule)),
         escape_data(&format!("{} {}", finding.message, finding.hint)),
@@ -64,6 +59,63 @@ pub fn markdown(report: &Report) -> String {
         report.files, report.errors, report.warnings
     ));
     out
+}
+
+/// SARIF 2.1.0, which GitHub code scanning reads.
+pub fn sarif(target: &Path, report: &Report) -> serde_json::Value {
+    let rules: Vec<_> = atlasbase::lint::RULES
+        .iter()
+        .map(|r| serde_json::json!({ "id": r.id, "shortDescription": { "text": r.summary }, "help": { "text": r.hint } }))
+        .collect();
+    let results: Vec<_> = report
+        .findings
+        .iter()
+        .map(|f| {
+            let level = match f.severity {
+                Severity::Error => "error",
+                Severity::Warning => "warning",
+            };
+            serde_json::json!({
+                "ruleId": f.rule,
+                "level": level,
+                "message": { "text": format!("{} {}", f.message, f.hint) },
+                "locations": [{ "physicalLocation": {
+                    "artifactLocation": { "uri": uri(&source_file(target, &f.file)) },
+                    "region": { "startLine": f.line.max(1) },
+                } }],
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{ "tool": { "driver": { "name": "atlasbase", "rules": rules } }, "results": results }],
+    })
+}
+
+/// A path as a URI reference: spaces and other odd characters are percent-encoded.
+fn uri(path: &str) -> String {
+    path.bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'/' | b'.' | b'-' | b'_' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// Where a finding's file is, seen from the folder the command ran in.
+fn source_file(target: &Path, name: &str) -> String {
+    let file = if target.is_dir() {
+        target.join(name)
+    } else if target.as_os_str() == "-" {
+        Path::new("stdin").to_path_buf()
+    } else {
+        target.to_path_buf()
+    };
+    let file = file.to_string_lossy().replace('\\', "/");
+    file.trim_start_matches("./").to_string()
 }
 
 /// Names of the files under `target` that were added or changed since `base`.

@@ -659,3 +659,24 @@ fn writing_to_a_table_made_in_the_same_migration_is_fine() {
         assert!(!rules_hit(sql).is_empty(), "{sql}");
     }
 }
+
+#[test]
+fn a_do_block_runs_so_it_is_checked() {
+    let report = lint_text(
+        "t.sql",
+        "do $$\nbegin\n  -- clear it\n  delete from notes;\n  if true then\n    drop table old;\n  end if;\nend $$;",
+    );
+    let found: Vec<_> = report.findings.iter().map(|f| (f.rule, f.line)).collect();
+    assert_eq!(found, [("unbounded-write", 4), ("drop-table", 6)]);
+    assert!(!hits(
+        "create table t (id int); do $x$ begin alter table t enable row level security; end $x$;",
+        "rls-missing"
+    ));
+    assert!(
+        rules_hit("-- atlasbase: allow drop-table\ndo $$ begin drop table old; end $$;").is_empty()
+    );
+    assert!(rules_hit(
+        "create function f() returns void language plpgsql as $$ begin delete from notes; end $$;"
+    )
+    .is_empty());
+}

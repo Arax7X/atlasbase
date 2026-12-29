@@ -97,6 +97,11 @@ re!(
     r"\( ?(?:delete from |update [^ ()]+(?: as [a-z_]+| [a-z_]+)? set )"
 );
 re!(TRUNCATE, r"^truncate ");
+re!(DOLLAR_TAG, r"\$[A-Za-z0-9_]*\$");
+re!(
+    BLOCK_LEAD,
+    r"^(?:begin |else |loop |declare .*? begin |(?:if|elsif|exception when|when) .*? then |(?:for|foreach|while) .*? loop )"
+);
 // A statement that writes to exactly one table.
 re!(
     WRITE_TARGET,
@@ -271,8 +276,50 @@ pub fn lint_source(file: &str, source: &str, state: &mut State) -> Vec<Finding> 
     state.fresh.clear();
     for stmt in split(source) {
         check(file, &stmt, state, &mut created_here, &mut findings);
+        // A `do` block runs right away, so what is inside it counts too.
+        for inner in do_block(&stmt) {
+            check(file, &inner, state, &mut created_here, &mut findings);
+        }
     }
     findings
+}
+
+/// The statements a `do $$ ... $$` block runs, with their lines in the file.
+fn do_block(stmt: &Statement) -> Vec<Statement> {
+    if !stmt.masked.starts_with("do ") {
+        return Vec::new();
+    }
+    let Some(tag) = DOLLAR_TAG.find(&stmt.text) else {
+        return Vec::new();
+    };
+    let body = &stmt.text[tag.end()..];
+    let body = &body[..body.find(tag.as_str()).unwrap_or(body.len())];
+    let first = stmt.line + stmt.text[..tag.end()].matches('\n').count();
+    let mut inner = split(body);
+    for part in &mut inner {
+        // `begin delete from t` and `if x then drop table t` arrive as one
+        // piece: take the control words off the front.
+        let mut rest = part.masked.as_str();
+        while let Some(lead) = BLOCK_LEAD.find(rest) {
+            rest = &rest[lead.end()..];
+        }
+        // Point at the line of the statement itself, not of the word before it.
+        let word = rest.split(' ').next().unwrap_or_default();
+        let skipped = part
+            .text
+            .lines()
+            .take_while(|l| l.trim_start().starts_with("--") || !l.to_lowercase().contains(word))
+            .count();
+        let skipped = if skipped < part.text.lines().count() {
+            skipped
+        } else {
+            0
+        };
+        part.line += first - 1 + skipped;
+        part.masked = rest.to_string();
+        part.allow.extend(stmt.allow.iter().cloned());
+    }
+    inner
 }
 
 fn push(

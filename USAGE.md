@@ -62,7 +62,7 @@ It exits with 0 when there are no problems, 1 when it finds problems, and 2 when
 | `grant-to-anon` | warning | `GRANT … TO anon` or `TO public` |
 | `security-definer-search-path` | warning | `SECURITY DEFINER` functions without `set search_path` |
 
-Comments, strings and function bodies (`$$ … $$`) are understood, so SQL inside them is never flagged.
+Comments, strings and function bodies (`$$ … $$`) are understood, so SQL inside them is never flagged. `do` blocks are the exception: they run during the migration, so their statements are checked.
 
 When a change is intentional, allow it for one statement with a comment just above it:
 

@@ -157,3 +157,18 @@ fn github_annotations_cover_only_changed_migrations() {
     assert_eq!(run("no-such-ref").status.code(), Some(2));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn lint_markdown_table() {
+    let out = atlasbase()
+        .args(["lint", "--markdown", "examples/supabase/migrations"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        text.starts_with("| Level | Where | Rule | Finding |\n"),
+        "{text}"
+    );
+    assert!(text.contains("| error | 20261205140000_create_orders.sql:1 | rls-missing |"));
+}

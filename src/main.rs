@@ -32,6 +32,9 @@ enum Commands {
         /// Print findings as GitHub Actions annotations
         #[arg(long, conflicts_with = "json")]
         github: bool,
+        /// Print the findings as a table for a pull request comment
+        #[arg(long, conflicts_with_all = ["json", "github"])]
+        markdown: bool,
         /// Only report files added or changed since this Git commit or branch
         #[arg(long, value_name = "REF")]
         changed_since: Option<String>,
@@ -58,8 +61,20 @@ async fn main() -> ExitCode {
             path,
             strict,
             github,
+            markdown,
             changed_since,
-        } => lint(path, strict, cli.json, github, changed_since),
+        } => {
+            let format = if markdown {
+                Format::Markdown
+            } else if github {
+                Format::Github
+            } else if cli.json {
+                Format::Json
+            } else {
+                Format::Text
+            };
+            lint(path, strict, format, changed_since)
+        }
         Commands::Rules => rules(cli.json),
         Commands::Doctor => doctor(cli.json),
         Commands::Status => status(cli.json).await,
@@ -74,13 +89,21 @@ fn paint(code: &str, text: &str) -> String {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Format {
+    Text,
+    Json,
+    Github,
+    Markdown,
+}
+
 fn lint(
     path: Option<PathBuf>,
     strict: bool,
-    json: bool,
-    annotate: bool,
+    format: Format,
     changed_since: Option<String>,
 ) -> ExitCode {
+    let annotate = format == Format::Github;
     let from_stdin = path.as_deref().is_some_and(|p| p.to_str() == Some("-"));
     if from_stdin && (annotate || changed_since.is_some()) {
         eprintln!("--github and --changed-since need files, not standard input");
@@ -125,7 +148,9 @@ fn lint(
             "{} file(s) checked: {} error(s), {} warning(s).",
             report.files, report.errors, report.warnings
         );
-    } else if json {
+    } else if format == Format::Markdown {
+        print!("{}", github::markdown(&report));
+    } else if format == Format::Json {
         println!(
             "{}",
             serde_json::to_string_pretty(&report).expect("serializable")

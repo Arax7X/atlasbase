@@ -38,6 +38,34 @@ pub fn annotation(target: &Path, finding: &Finding) -> String {
     )
 }
 
+/// The findings as a table that can be pasted into a pull request.
+pub fn markdown(report: &Report) -> String {
+    let cell = |s: &str| s.replace(['\r', '\n'], " ").replace('|', "\\|");
+    if report.findings.is_empty() {
+        return format!("No problems in {} checked file(s).\n", report.files);
+    }
+    let mut out = String::from("| Level | Where | Rule | Finding |\n|---|---|---|---|\n");
+    for f in &report.findings {
+        let level = match f.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        };
+        out.push_str(&format!(
+            "| {level} | {}:{} | {} | {} {} |\n",
+            cell(&f.file),
+            f.line,
+            f.rule,
+            cell(&f.message),
+            cell(f.hint),
+        ));
+    }
+    out.push_str(&format!(
+        "\n{} file(s) checked: {} error(s), {} warning(s).\n",
+        report.files, report.errors, report.warnings
+    ));
+    out
+}
+
 /// Names of the files under `target` that were added or changed since `base`.
 fn changed_files(target: &Path, base: &str) -> Result<BTreeSet<String>, String> {
     let (folder, only) = if target.is_dir() {

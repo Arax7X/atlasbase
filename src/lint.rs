@@ -86,14 +86,6 @@ re!(
     DROP_TABLE_NAMES,
     r"^drop table (?:if exists )?(.+?)(?: cascade| restrict)?$"
 );
-re!(
-    ENABLE_RLS,
-    &format!(r"^alter table (?:if exists )?(?:only )?{IDENT} enable row level security")
-);
-re!(
-    DISABLE_RLS,
-    &format!(r"^alter table (?:if exists )?(?:only )?{IDENT} disable row level security")
-);
 re!(DELETE, r"^(?:with .* )?delete from ");
 re!(
     UPDATE,
@@ -312,21 +304,23 @@ fn check(
         created_here.insert(table_key(&c[1]));
     }
     follow_tables(s, state, created_here);
-    if let Some(c) = ENABLE_RLS.captures(s) {
+    if let Some(c) = ALTERED.captures(s) {
         let key = table_key(&c[1]);
-        state.pending_rls.remove(&key);
-        state.has_rls.insert(key);
-    }
-    if let Some(c) = DISABLE_RLS.captures(s) {
-        let key = table_key(&c[1]);
-        state.has_rls.remove(&key);
-        push(
-            findings,
-            file,
-            stmt,
-            "rls-disabled",
-            format!("Row level security is turned off for {key}."),
-        );
+        for action in actions(&s[c[0].len()..]) {
+            if action.starts_with("enable row level security") {
+                state.pending_rls.remove(&key);
+                state.has_rls.insert(key.clone());
+            } else if action.starts_with("disable row level security") {
+                state.has_rls.remove(&key);
+                push(
+                    findings,
+                    file,
+                    stmt,
+                    "rls-disabled",
+                    format!("Row level security is turned off for {key}."),
+                );
+            }
+        }
     }
     if (DELETE.is_match(s) || UPDATE.is_match(s)) && !WHERE.is_match(&outside_brackets(s)) {
         let verb = if DELETE.is_match(s) {

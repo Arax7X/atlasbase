@@ -614,3 +614,15 @@ fn each_added_column_is_checked_for_its_own_default() {
         assert!(!hits(sql, rule), "{sql}");
     }
 }
+
+#[test]
+fn row_level_security_is_seen_among_other_actions() {
+    assert!(!hits(
+        "create table t (id int); alter table t add column a int, enable row level security;",
+        "rls-missing"
+    ));
+    assert!(hits(
+        "alter table t add column a int, disable row level security;",
+        "rls-disabled"
+    ));
+}

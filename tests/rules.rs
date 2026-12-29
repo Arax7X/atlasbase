@@ -626,3 +626,19 @@ fn row_level_security_is_seen_among_other_actions() {
         "rls-disabled"
     ));
 }
+
+#[test]
+fn a_view_fixed_or_dropped_later_is_not_flagged() {
+    let rule = "view-without-security-invoker";
+    for sql in [
+        "create view v as select 1; alter view v set (security_invoker = true);",
+        "create view v as select 1; drop view if exists v;",
+        "create view v as select 1; create or replace view v with (security_invoker = true) as select 1;",
+    ] {
+        assert!(!hits(sql, rule), "{sql}");
+    }
+    assert!(hits(
+        "create view v as select 1; alter view v set (security_invoker = false);",
+        rule
+    ));
+}

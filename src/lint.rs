@@ -158,6 +158,11 @@ re!(
     CREATE_VIEW,
     &format!(r"^create (?:or replace )?view (?:if not exists )?{IDENT}")
 );
+re!(ALTER_VIEW, &format!(r"^alter view (?:if exists )?{IDENT}"));
+re!(
+    DROP_VIEW,
+    r"^drop view (?:if exists )?(.+?)(?: cascade| restrict)?$"
+);
 re!(
     SECURITY_INVOKER,
     r"security_invoker(?: ?= ?(?:true|on|1|'')| ?[,)])"
@@ -242,6 +247,8 @@ fn schema_of(key: &str) -> &str {
 #[derive(Default)]
 pub struct State {
     pending_rls: BTreeMap<String, (String, usize)>,
+    /// Views still running with their owner's rights.
+    owner_views: BTreeMap<String, (String, usize)>,
     has_rls: BTreeSet<String>,
     created: BTreeSet<String>,
     /// `check (col is not null)` constraints by table and name, until validated.
@@ -448,16 +455,29 @@ fn check(
             format!("Grants privileges to the `{}` role.", &c[1]),
         );
     }
+    // Like row level security, this can be put right by a later statement.
     if let Some(c) = CREATE_VIEW.captures(s) {
         let key = table_key(&c[1]);
-        if EXPOSED.contains(&schema_of(&key)) && !SECURITY_INVOKER.is_match(s) {
-            push(
-                findings,
-                file,
-                stmt,
-                "view-without-security-invoker",
-                format!("{key} ignores the row level security of the person reading it."),
-            );
+        if !EXPOSED.contains(&schema_of(&key))
+            || SECURITY_INVOKER.is_match(s)
+            || stmt
+                .allow
+                .iter()
+                .any(|a| a == "view-without-security-invoker" || a == "all")
+        {
+            state.owner_views.remove(&key);
+        } else {
+            state.owner_views.insert(key, (file.to_string(), stmt.line));
+        }
+    }
+    if let Some(c) = ALTER_VIEW.captures(s) {
+        if s.contains(" set (") && SECURITY_INVOKER.is_match(s) {
+            state.owner_views.remove(&table_key(&c[1]));
+        }
+    }
+    if let Some(c) = DROP_VIEW.captures(s) {
+        for name in c[1].split(',') {
+            state.owner_views.remove(&table_key(name.trim()));
         }
     }
     if OPEN_POLICY.is_match(s) && !s.contains(" for select") && !s.contains(" as restrictive") {
@@ -678,19 +698,31 @@ fn follow_tables(s: &str, state: &mut State, created_here: &mut BTreeSet<String>
 
 /// Findings for tables that never got row level security, reported where they were created.
 pub fn finish(state: &State) -> Vec<Finding> {
-    let r = rule("rls-missing");
-    state
-        .pending_rls
-        .iter()
-        .map(|(table, (file, line))| Finding {
-            file: file.clone(),
-            line: *line,
-            rule: r.id,
-            severity: r.severity,
-            message: format!("{table} is created without row level security."),
-            hint: r.hint,
-        })
-        .collect()
+    let missing = |id, pending: &BTreeMap<String, (String, usize)>, what: &str| {
+        let r = rule(id);
+        pending
+            .iter()
+            .map(|(name, (file, line))| Finding {
+                file: file.clone(),
+                line: *line,
+                rule: r.id,
+                severity: r.severity,
+                message: format!("{name} {what}"),
+                hint: r.hint,
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut findings = missing(
+        "rls-missing",
+        &state.pending_rls,
+        "is created without row level security.",
+    );
+    findings.extend(missing(
+        "view-without-security-invoker",
+        &state.owner_views,
+        "ignores the row level security of the person reading it.",
+    ));
+    findings
 }
 
 /// Checks migration file names and their order.

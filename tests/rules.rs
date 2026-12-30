@@ -734,3 +734,18 @@ fn default_privileges_for_anon_are_a_grant_too() {
         "grant-to-anon"
     ));
 }
+
+#[test]
+fn a_quoted_index_name_does_not_hide_the_index() {
+    for sql in [
+        "create index \"users-email-idx\" on public.users (email);",
+        "create unique index \"Users Email\" on users (email);",
+        "create index if not exists \"a.b\" on users using btree (email);",
+    ] {
+        assert!(hits(sql, "index-not-concurrent"), "{sql}");
+    }
+    assert!(!hits(
+        "create index concurrently \"users-email-idx\" on users (email);",
+        "index-not-concurrent"
+    ));
+}

@@ -134,7 +134,7 @@ re!(GENERATED, r" generated ");
 re!(
     CREATE_INDEX,
     &format!(
-        r"^create (?:unique )?index (concurrently )?(?:if not exists )?(?:[a-z_][a-z0-9_]* )?on (?:only )?{IDENT}"
+        r"^create (?:unique )?index (concurrently )?(?:if not exists )?(?:[^ (]+ )?on (?:only )?{IDENT}"
     )
 );
 re!(

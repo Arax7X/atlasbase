@@ -137,7 +137,10 @@ re!(
         r"^create (?:unique )?index (concurrently )?(?:if not exists )?(?:[a-z_][a-z0-9_]* )?on (?:only )?{IDENT}"
     )
 );
-re!(GRANT_ANON, r"^grant .* to (?:.*, ?)?(anon|public)\b");
+re!(
+    GRANT_ANON,
+    r"^(?:alter default privileges .*?)?grant .* to (?:.*, ?)?(anon|public)\b"
+);
 re!(
     DEFINER,
     r"^create (?:or replace )?function .* security definer"

@@ -714,3 +714,23 @@ fn lock_timeout_answers_the_explicit_lock_warning() {
         );
     }
 }
+
+#[test]
+fn default_privileges_for_anon_are_a_grant_too() {
+    assert!(hits(
+        "alter default privileges in schema public grant all on tables to anon;",
+        "grant-to-anon"
+    ));
+    assert!(hits(
+        "ALTER DEFAULT PRIVILEGES FOR ROLE \"postgres\" IN SCHEMA \"public\" GRANT ALL ON FUNCTIONS TO \"anon\";",
+        "grant-to-anon"
+    ));
+    assert!(!hits(
+        "alter default privileges in schema public grant all on tables to authenticated;",
+        "grant-to-anon"
+    ));
+    assert!(!hits(
+        "alter default privileges in schema public revoke all on tables from anon;",
+        "grant-to-anon"
+    ));
+}

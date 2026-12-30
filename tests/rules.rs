@@ -749,3 +749,21 @@ fn a_quoted_index_name_does_not_hide_the_index() {
         "index-not-concurrent"
     ));
 }
+
+#[test]
+fn a_public_storage_bucket_is_reported() {
+    for sql in [
+        "insert into storage.buckets (id, name, public) values ('a', 'a', true);",
+        "insert into \"storage\".\"buckets\" (id, name, public) values ('a','a',false), ('b','b',true);",
+        "update storage.buckets set public = true where id = 'a';",
+    ] {
+        assert!(hits(sql, "public-bucket"), "{sql}");
+    }
+    for sql in [
+        "insert into storage.buckets (id, name, public) values ('a', 'a', false);",
+        "insert into storage.buckets (id, name, public, avif_autodetection) values ('a','a',false,true);",
+        "update storage.buckets set public = false where public = true;",
+    ] {
+        assert!(!hits(sql, "public-bucket"), "{sql}");
+    }
+}

@@ -151,3 +151,5 @@ The job needs the `security-events: write` permission.
 ## Turning rules off
 
 `atlasbase lint --disable rename,grant-to-anon` leaves those rules out of the whole run, for every output format. A rule name it does not know stops the run with exit code 2. To allow just one statement, use the `-- atlasbase: allow <rule>` comment instead. The GitHub Action takes the same list as `disable:` (use `Arax7X/atlasbase@main` until the next release).
+
+`public-bucket` warns when a migration creates a Storage bucket that anyone can download from, or makes one public.

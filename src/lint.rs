@@ -52,6 +52,7 @@ pub const RULES: &[Rule] = &[
     Rule { id: "set-not-null-scans", severity: Severity::Warning, summary: "NOT NULL set while the table is locked", hint: "First: `alter table t add constraint c check (col is not null) not valid;`. In a later migration: `alter table t validate constraint c;` then `alter table t alter column col set not null;`." },
     Rule { id: "check-constraint-locks", severity: Severity::Warning, summary: "Check constraint validated while the table is locked", hint: "First: `alter table t add constraint c check (...) not valid;`. In a later migration: `alter table t validate constraint c;`." },
     Rule { id: "drop-cascade", severity: Severity::Warning, summary: "DROP with CASCADE", hint: "Run it without CASCADE first: Postgres lists what depends on it. Then drop those by name." },
+    Rule { id: "public-bucket", severity: Severity::Warning, summary: "Storage bucket open to everyone", hint: "Anyone with the address can download the files. Keep the bucket private and hand out signed URLs." },
     Rule { id: "trigger-disabled", severity: Severity::Warning, summary: "Triggers turned off", hint: "Disable only the one you need: `alter table t disable trigger name;` and `alter table t enable trigger name;` in the same migration." },
     Rule { id: "reindex-not-concurrent", severity: Severity::Warning, summary: "Index rebuilt without CONCURRENTLY", hint: "Use `reindex index concurrently`, in its own migration." },
     Rule { id: "explicit-lock", severity: Severity::Warning, summary: "Table locked by hand", hint: "Let the statement take the lock it needs, or set `lock_timeout` so a busy table cannot stall the deploy." },
@@ -62,6 +63,59 @@ pub const RULES: &[Rule] = &[
 
 /// Schemas Supabase exposes through its API by default.
 const EXPOSED: &[&str] = &["public"];
+
+/// The comma separated parts of a list, up to the bracket that closes it.
+fn list_items(list: &str) -> (Vec<&str>, &str) {
+    let (mut depth, mut start, mut items) = (0, 0, Vec::new());
+    for (at, c) in list.char_indices() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' if depth > 0 => depth -= 1,
+            ')' => {
+                items.push(list[start..at].trim());
+                return (items, &list[at + 1..]);
+            }
+            ',' if depth == 0 => {
+                items.push(list[start..at].trim());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    (items, "")
+}
+
+/// Whether a statement creates a public Storage bucket or makes one public.
+fn makes_bucket_public(s: &str) -> bool {
+    if s.starts_with("update storage.buckets ") {
+        let changes = s.split(" where ").next().unwrap_or_default();
+        return changes.contains(" public = true") || changes.contains(" public=true");
+    }
+    let Some(rest) = s.strip_prefix("insert into storage.buckets") else {
+        return false;
+    };
+    let Some(open) = rest.find('(') else {
+        return false;
+    };
+    let (columns, rest) = list_items(&rest[open + 1..]);
+    let Some(position) = columns.iter().position(|column| *column == "public") else {
+        return false;
+    };
+    let Some((_, mut rows)) = rest.split_once("values") else {
+        return false;
+    };
+    while let Some(open) = rows.find('(') {
+        let (values, after) = list_items(&rows[open + 1..]);
+        if values.get(position).is_some_and(|v| *v == "true") {
+            return true;
+        }
+        rows = after;
+        if !rows.trim_start().starts_with(',') {
+            break;
+        }
+    }
+    false
+}
 
 pub fn rule(id: &str) -> &'static Rule {
     RULES.iter().find(|r| r.id == id).expect("known rule")
@@ -717,6 +771,15 @@ fn check(
             stmt,
             "drop-index-not-concurrent",
             "Reads and writes on the table wait for the drop.".into(),
+        );
+    }
+    if makes_bucket_public(s) {
+        push(
+            findings,
+            file,
+            stmt,
+            "public-bucket",
+            "Files in this bucket can be downloaded without signing in.".into(),
         );
     }
     if DISABLE_TRIGGER.is_match(s) {

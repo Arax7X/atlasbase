@@ -20,6 +20,8 @@ pub struct Statement {
 }
 
 pub fn split(source: &str) -> Vec<Statement> {
+    // Some Windows editors start a file with a byte order mark. It is not SQL.
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     let chars: Vec<char> = source.chars().collect();
     let mut out = Vec::new();
     let mut text = String::new();

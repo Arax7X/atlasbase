@@ -680,3 +680,12 @@ fn a_do_block_runs_so_it_is_checked() {
     )
     .is_empty());
 }
+
+#[test]
+fn a_byte_order_mark_does_not_hide_the_first_statement() {
+    assert!(hits(
+        "\u{feff}create table public.notes (id int);",
+        "rls-missing"
+    ));
+    assert!(hits("\u{feff}truncate notes;", "truncate"));
+}

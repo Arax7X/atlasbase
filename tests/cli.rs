@@ -189,3 +189,22 @@ fn lint_sarif_log() {
         "examples/supabase/migrations/20261205140000_create_orders.sql"
     );
 }
+
+#[test]
+fn rules_can_be_turned_off_for_a_run() {
+    let run = |rules: &str| {
+        atlasbase()
+            .args(["--json", "lint", "examples/supabase/migrations"])
+            .args(["--disable", rules])
+            .output()
+            .unwrap()
+    };
+    let out = run("rls-missing, unbounded-write");
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["errors"], 0);
+    assert_eq!(v["warnings"], 5);
+    assert!(out.status.success());
+    let typo = run("rls-mising");
+    assert_eq!(typo.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&typo.stderr).contains("rls-mising"));
+}

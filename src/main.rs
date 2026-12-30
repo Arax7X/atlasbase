@@ -41,6 +41,9 @@ enum Commands {
         /// Only report files added or changed since this Git commit or branch
         #[arg(long, value_name = "REF")]
         changed_since: Option<String>,
+        /// Turn a rule off for the whole run (repeat, or separate with commas)
+        #[arg(long, value_name = "RULE", value_delimiter = ',')]
+        disable: Vec<String>,
     },
     /// List the lint rules
     Rules,
@@ -67,7 +70,18 @@ async fn main() -> ExitCode {
             markdown,
             sarif,
             changed_since,
+            disable,
         } => {
+            // A mistyped name must not look like the rule was turned off.
+            let unknown = disable
+                .iter()
+                .map(|d| d.trim())
+                .find(|d| !d.is_empty() && RULES.iter().all(|r| r.id != *d));
+            if let Some(name) = unknown {
+                eprintln!("Unknown rule `{name}`. Run `atlasbase rules` to list them.");
+                return ExitCode::from(2);
+            }
+            let disable: Vec<String> = disable.iter().map(|d| d.trim().to_string()).collect();
             let format = if sarif {
                 Format::Sarif
             } else if markdown {
@@ -79,7 +93,7 @@ async fn main() -> ExitCode {
             } else {
                 Format::Text
             };
-            lint(path, strict, format, changed_since)
+            lint(path, strict, format, changed_since, &disable)
         }
         Commands::Rules => rules(cli.json),
         Commands::Doctor => doctor(cli.json),
@@ -109,6 +123,7 @@ fn lint(
     strict: bool,
     format: Format,
     changed_since: Option<String>,
+    disable: &[String],
 ) -> ExitCode {
     let annotate = format == Format::Github;
     let from_stdin = path.as_deref().is_some_and(|p| p.to_str() == Some("-"));
@@ -139,6 +154,8 @@ fn lint(
             }
         }
     };
+
+    report.disable(disable);
 
     if let Some(base) = &changed_since {
         if let Err(e) = github::keep_changed(&mut report, &target, base) {

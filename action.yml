@@ -10,6 +10,9 @@ inputs:
   only-changed:
     description: On pull requests, report only migrations that the pull request adds or changes
     default: "true"
+  disable:
+    description: Rules to turn off, separated by commas
+    default: ""
 runs:
   using: composite
   steps:
@@ -23,9 +26,11 @@ runs:
         TARGET: ${{ inputs.path }}
         STRICT: ${{ inputs.strict }}
         ONLY_CHANGED: ${{ inputs.only-changed }}
+        DISABLE: ${{ inputs.disable }}
         BASE: ${{ github.event.pull_request.base.sha }}
       run: |
         args=(lint --github)
         if [[ "$STRICT" == "true" ]]; then args+=(--strict); fi
         if [[ "$ONLY_CHANGED" == "true" && -n "$BASE" ]]; then args+=(--changed-since "$BASE"); fi
+        if [[ -n "$DISABLE" ]]; then args+=(--disable "$DISABLE"); fi
         "$RUNNER_TEMP/atlasbase-build/release/atlasbase" "${args[@]}" -- "$TARGET"

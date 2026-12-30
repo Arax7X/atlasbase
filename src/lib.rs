@@ -33,6 +33,12 @@ impl Report {
         }
     }
 
+    /// Leaves out the rules a project has decided not to follow.
+    pub fn disable(&mut self, rules: &[String]) {
+        self.findings.retain(|f| !rules.iter().any(|r| r == f.rule));
+        *self = Report::from(self.files, std::mem::take(&mut self.findings));
+    }
+
     /// Exit code: 1 for errors, or for warnings in strict mode.
     pub fn failed(&self, strict: bool) -> bool {
         self.errors > 0 || (strict && self.warnings > 0)

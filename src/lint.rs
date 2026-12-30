@@ -143,6 +143,7 @@ re!(
     r"^create (?:or replace )?function .* security definer"
 );
 re!(SEARCH_PATH, r" set search_path");
+re!(LOCK_TIMEOUT, r"^set (?:local |session )?lock_timeout\b");
 re!(REFRESH, r"^refresh materialized view ");
 re!(REWRITE, r"^(?:vacuum (?:full|\([^)]*full)|cluster )");
 re!(
@@ -268,12 +269,15 @@ pub struct State {
     unproven: BTreeMap<(String, String), String>,
     /// Columns a validated check already covers, so SET NOT NULL skips the scan.
     proven: BTreeSet<(String, String)>,
+    /// This migration set `lock_timeout`, so waiting for a lock gives up.
+    lock_timeout: bool,
 }
 
 pub fn lint_source(file: &str, source: &str, state: &mut State) -> Vec<Finding> {
     let mut findings = Vec::new();
     let mut created_here = BTreeSet::new();
     state.fresh.clear();
+    state.lock_timeout = false;
     for stmt in split(source) {
         check(file, &stmt, state, &mut created_here, &mut findings);
         // A `do` block runs right away, so what is inside it counts too.
@@ -691,7 +695,10 @@ fn check(
             "Writes wait while the index is rebuilt.".into(),
         );
     }
-    if s.starts_with("lock ") {
+    if let Some(limited) = lock_timeout(stmt) {
+        state.lock_timeout = limited;
+    }
+    if s.starts_with("lock ") && !state.lock_timeout {
         push(
             findings,
             file,
@@ -727,6 +734,32 @@ fn check(
             "SECURITY DEFINER function without `set search_path`.".into(),
         );
     }
+}
+
+/// Whether this statement turns `lock_timeout` on or off. `None` if it is
+/// about something else.
+fn lock_timeout(stmt: &Statement) -> Option<bool> {
+    if stmt.masked == "reset lock_timeout" || stmt.masked == "reset all" {
+        return Some(false);
+    }
+    if !LOCK_TIMEOUT.is_match(&stmt.masked) {
+        return None;
+    }
+    // The value may be quoted, so it is read from the statement as written.
+    let text = stmt.text.to_lowercase();
+    let value = &text[text.find("lock_timeout")? + "lock_timeout".len()..];
+    let value = value.trim_start();
+    let value = value
+        .strip_prefix('=')
+        .or_else(|| value.strip_prefix("to "))
+        .unwrap_or(value)
+        .trim_start_matches([' ', '\'']);
+    // Zero and `default` mean wait for ever.
+    let number: String = value
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    Some(number.parse::<f64>().is_ok_and(|n| n > 0.0))
 }
 
 /// Keeps the row level security bookkeeping right when a table is dropped,

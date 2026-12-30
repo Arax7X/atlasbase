@@ -689,3 +689,28 @@ fn a_byte_order_mark_does_not_hide_the_first_statement() {
     ));
     assert!(hits("\u{feff}truncate notes;", "truncate"));
 }
+
+#[test]
+fn lock_timeout_answers_the_explicit_lock_warning() {
+    for set in [
+        "set lock_timeout = '2s';",
+        "set local lock_timeout to '500ms';",
+        "SET lock_timeout=3000;",
+    ] {
+        assert!(
+            !hits(&format!("{set} lock table t;"), "explicit-lock"),
+            "{set}"
+        );
+    }
+    for set in [
+        "set lock_timeout = 0;",
+        "set lock_timeout to default;",
+        "set lock_timeout = '2s'; reset lock_timeout;",
+        "set statement_timeout = '2s';",
+    ] {
+        assert!(
+            hits(&format!("{set} lock table t;"), "explicit-lock"),
+            "{set}"
+        );
+    }
+}

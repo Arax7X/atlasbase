@@ -134,6 +134,8 @@ Also checks views without `security_invoker`, write policies open to everyone, r
 
 `superuser-role`: role that bypasses all protection.
 
+`function-dropped`: function dropped.
+
 `reindex-not-concurrent`, `drop-index-not-concurrent`, `explicit-lock` warn about statements that can stall a busy database. Silence one with `-- atlasbase: allow <rule>`. `explicit-lock` stays quiet after `set lock_timeout` in the same migration.
 
 ## Markdown report

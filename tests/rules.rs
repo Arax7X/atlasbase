@@ -850,3 +850,22 @@ fn superuser_role_is_reported() {
         r#"create role app nobypassrls login;"#
     );
 }
+
+#[test]
+fn function_dropped_is_reported() {
+    assert!(
+        hits(r#"drop function public.total(int);"#, "function-dropped"),
+        r#"drop function public.total(int);"#
+    );
+    assert!(
+        hits(r#"drop procedure if exists tidy;"#, "function-dropped"),
+        r#"drop procedure if exists tidy;"#
+    );
+    assert!(
+        !hits(
+            r#"create function f() returns int language sql as 'select 1';"#,
+            "function-dropped"
+        ),
+        r#"create function f() returns int language sql as 'select 1';"#
+    );
+}

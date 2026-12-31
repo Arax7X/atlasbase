@@ -59,6 +59,7 @@ pub const RULES: &[Rule] = &[
     Rule { id: "drop-index-not-concurrent", severity: Severity::Warning, summary: "Index dropped without CONCURRENTLY", hint: "Use `drop index concurrently`, in its own migration." },
     Rule { id: "password-in-migration", severity: Severity::Error, summary: "Password written into a migration", hint: "Migrations are kept in git. Set the password outside the migration, from a secret." },
     Rule { id: "superuser-role", severity: Severity::Error, summary: "Role that bypasses all protection", hint: "Give the role only what it needs; superuser and bypassrls ignore row level security." },
+    Rule { id: "function-dropped", severity: Severity::Warning, summary: "Function dropped", hint: "Code that is still running may call it. Remove the calls first, then drop it in a later migration." },
     Rule { id: "filename", severity: Severity::Error, summary: "Migration file name isn't `<14-digit timestamp>_<name>.sql`", hint: "Supabase applies migrations in timestamp order, e.g. 20261226120000_add_profiles.sql." },
     Rule { id: "duplicate-version", severity: Severity::Error, summary: "Two migrations share a timestamp", hint: "Give each migration its own timestamp so the order is clear." },
 ];
@@ -248,6 +249,7 @@ re!(ADD_CHECK, r" add (?:constraint [^ ]+ )?check ?\(");
 re!(COLUMN_CHECK, r" check ?\(");
 re!(DROP_CASCADE, r"^(?:drop |alter table .* drop ).* cascade\b");
 re!(DISABLE_TRIGGER, r"^alter table .* disable trigger ");
+re!(DROP_FUNCTION, r#"^drop (?:function|procedure) "#);
 re!(
     POWERFUL_ROLE,
     r#"^(?:create|alter) (?:role|user) .* (?:superuser|bypassrls)\b"#
@@ -818,6 +820,15 @@ fn check(
             stmt,
             "superuser-role",
             "The role ignores row level security.".into(),
+        );
+    }
+    if DROP_FUNCTION.is_match(s) {
+        push(
+            findings,
+            file,
+            stmt,
+            "function-dropped",
+            "Callers of this function will start failing.".into(),
         );
     }
     if DISABLE_TRIGGER.is_match(s) {

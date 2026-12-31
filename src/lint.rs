@@ -699,6 +699,25 @@ fn check(
             "This locks the table against reads and writes until it is done.".into(),
         );
     }
+    if let Some(c) = ALTERED.captures(s) {
+        let found = actions(&s[c[0].len()..]).iter().any(|action| {
+            let plain = outside_brackets(action);
+            ADDS_COLUMN.is_match(&plain)
+                && !ADDS_CONSTRAINT.is_match(&plain)
+                && (SERIAL.is_match(&plain)
+                    || plain.contains(" as identity")
+                    || (plain.contains(" generated ") && plain.ends_with(" stored")))
+        });
+        if found && !created_here.contains(&table_key(&c[1])) {
+            push(
+                findings,
+                file,
+                stmt,
+                "table-rewrite",
+                "Adding a column that is numbered or computed per row rewrites the table.".into(),
+            );
+        }
+    }
     if REFRESH.is_match(s) && !s.contains(" concurrently ") && !s.contains(" with no data") {
         push(
             findings,

@@ -136,6 +136,8 @@ Also checks views without `security_invoker`, write policies open to everyone, r
 
 `function-dropped`: function dropped.
 
+`enum-value-added`: value added to an enum inside a migration.
+
 `reindex-not-concurrent`, `drop-index-not-concurrent`, `explicit-lock` warn about statements that can stall a busy database. Silence one with `-- atlasbase: allow <rule>`. `explicit-lock` stays quiet after `set lock_timeout` in the same migration.
 
 ## Markdown report

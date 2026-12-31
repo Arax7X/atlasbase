@@ -869,3 +869,19 @@ fn function_dropped_is_reported() {
         r#"create function f() returns int language sql as 'select 1';"#
     );
 }
+
+#[test]
+fn enum_value_added_is_reported() {
+    assert!(
+        hits(r#"alter type mood add value 'calm';"#, "enum-value-added"),
+        r#"alter type mood add value 'calm';"#
+    );
+    assert!(
+        !hits(r#"create type mood as enum ('a');"#, "enum-value-added"),
+        r#"create type mood as enum ('a');"#
+    );
+    assert!(
+        !hits(r#"alter type mood rename to feeling;"#, "enum-value-added"),
+        r#"alter type mood rename to feeling;"#
+    );
+}

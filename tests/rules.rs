@@ -827,3 +827,26 @@ fn password_in_migration_is_reported() {
         r#"select 'create role a password';"#
     );
 }
+
+#[test]
+fn superuser_role_is_reported() {
+    assert!(
+        hits(r#"alter role app superuser;"#, "superuser-role"),
+        r#"alter role app superuser;"#
+    );
+    assert!(
+        hits(
+            r#"create role worker with login bypassrls;"#,
+            "superuser-role"
+        ),
+        r#"create role worker with login bypassrls;"#
+    );
+    assert!(
+        !hits(r#"alter role app nosuperuser;"#, "superuser-role"),
+        r#"alter role app nosuperuser;"#
+    );
+    assert!(
+        !hits(r#"create role app nobypassrls login;"#, "superuser-role"),
+        r#"create role app nobypassrls login;"#
+    );
+}

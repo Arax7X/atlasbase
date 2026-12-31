@@ -58,6 +58,7 @@ pub const RULES: &[Rule] = &[
     Rule { id: "explicit-lock", severity: Severity::Warning, summary: "Table locked by hand", hint: "Let the statement take the lock it needs, or set `lock_timeout` so a busy table cannot stall the deploy." },
     Rule { id: "drop-index-not-concurrent", severity: Severity::Warning, summary: "Index dropped without CONCURRENTLY", hint: "Use `drop index concurrently`, in its own migration." },
     Rule { id: "password-in-migration", severity: Severity::Error, summary: "Password written into a migration", hint: "Migrations are kept in git. Set the password outside the migration, from a secret." },
+    Rule { id: "superuser-role", severity: Severity::Error, summary: "Role that bypasses all protection", hint: "Give the role only what it needs; superuser and bypassrls ignore row level security." },
     Rule { id: "filename", severity: Severity::Error, summary: "Migration file name isn't `<14-digit timestamp>_<name>.sql`", hint: "Supabase applies migrations in timestamp order, e.g. 20261226120000_add_profiles.sql." },
     Rule { id: "duplicate-version", severity: Severity::Error, summary: "Two migrations share a timestamp", hint: "Give each migration its own timestamp so the order is clear." },
 ];
@@ -247,6 +248,10 @@ re!(ADD_CHECK, r" add (?:constraint [^ ]+ )?check ?\(");
 re!(COLUMN_CHECK, r" check ?\(");
 re!(DROP_CASCADE, r"^(?:drop |alter table .* drop ).* cascade\b");
 re!(DISABLE_TRIGGER, r"^alter table .* disable trigger ");
+re!(
+    POWERFUL_ROLE,
+    r#"^(?:create|alter) (?:role|user) .* (?:superuser|bypassrls)\b"#
+);
 re!(
     ROLE_PASSWORD,
     r#"^(?:create|alter) (?:role|user) .*password ?'"#
@@ -804,6 +809,15 @@ fn check(
             stmt,
             "password-in-migration",
             "A role password is written in the file.".into(),
+        );
+    }
+    if POWERFUL_ROLE.is_match(s) {
+        push(
+            findings,
+            file,
+            stmt,
+            "superuser-role",
+            "The role ignores row level security.".into(),
         );
     }
     if DISABLE_TRIGGER.is_match(s) {

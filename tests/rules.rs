@@ -801,3 +801,29 @@ fn update_only_with_an_alias_still_needs_a_where() {
         assert_eq!(report.findings[0].rule, "unbounded-write");
     }
 }
+
+#[test]
+fn password_in_migration_is_reported() {
+    assert!(
+        hits(
+            r#"create role app with login password 'hunter2';"#,
+            "password-in-migration"
+        ),
+        r#"create role app with login password 'hunter2';"#
+    );
+    assert!(
+        hits(r#"alter user app password 'x';"#, "password-in-migration"),
+        r#"alter user app password 'x';"#
+    );
+    assert!(
+        !hits(r#"alter role app password null;"#, "password-in-migration"),
+        r#"alter role app password null;"#
+    );
+    assert!(
+        !hits(
+            r#"select 'create role a password';"#,
+            "password-in-migration"
+        ),
+        r#"select 'create role a password';"#
+    );
+}

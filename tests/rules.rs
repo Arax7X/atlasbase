@@ -789,3 +789,15 @@ fn a_quoted_false_does_not_turn_security_invoker_on() {
     let on = r#"create view public.v with ("security_invoker"='on') as select 1;"#;
     assert!(atlasbase::lint_text("x.sql", on).findings.is_empty());
 }
+
+#[test]
+fn update_only_with_an_alias_still_needs_a_where() {
+    for sql in [
+        "update only public.t as x set id = 1;",
+        "update only public.t x set id = 1;",
+    ] {
+        let report = atlasbase::lint_text("x.sql", sql);
+        assert_eq!(report.findings.len(), 1, "{sql}");
+        assert_eq!(report.findings[0].rule, "unbounded-write");
+    }
+}

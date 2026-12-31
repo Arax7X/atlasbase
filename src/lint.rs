@@ -143,7 +143,7 @@ re!(
 re!(DELETE, r"^(?:with .* )?delete from ");
 re!(
     UPDATE,
-    r"^(?:with .* )?update [^ ]+(?: as [a-z_]+| [a-z_]+)? set "
+    r"^(?:with .* )?update (?:only )?[^ ]+(?: as [a-z_]+| [a-z_]+)? set "
 );
 re!(WHERE, r"\bwhere\b");
 re!(

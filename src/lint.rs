@@ -744,6 +744,21 @@ fn check(
             );
         }
     }
+    if let Some(c) = ALTERED.captures(s) {
+        let found = actions(&s[c[0].len()..]).iter().any(|action| {
+            let plain = outside_brackets(action);
+            plain.starts_with("set tablespace ") || plain == "set logged" || plain == "set unlogged"
+        });
+        if found && !created_here.contains(&table_key(&c[1])) {
+            push(
+                findings,
+                file,
+                stmt,
+                "table-rewrite",
+                "Moving or changing the storage of a table rewrites it.".into(),
+            );
+        }
+    }
     if REFRESH.is_match(s) && !s.contains(" concurrently ") && !s.contains(" with no data") {
         push(
             findings,

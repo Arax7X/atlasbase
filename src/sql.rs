@@ -82,11 +82,16 @@ pub fn split(source: &str) -> Vec<Statement> {
 
         // /* block comment */
         if c == '/' && next == Some('*') {
-            let mut j = i + 2;
-            while j < chars.len() && !(chars[j] == '*' && chars.get(j + 1) == Some(&'/')) {
-                j += 1;
+            // Unlike in C, Postgres comments nest.
+            let (mut j, mut depth) = (i + 2, 1);
+            while j < chars.len() && depth > 0 {
+                match (chars[j], chars.get(j + 1)) {
+                    ('*', Some('/')) => (depth, j) = (depth - 1, j + 2),
+                    ('/', Some('*')) => (depth, j) = (depth + 1, j + 2),
+                    _ => j += 1,
+                }
             }
-            let end = (j + 2).min(chars.len());
+            let end = j.min(chars.len());
             line += chars[i..end].iter().filter(|&&ch| ch == '\n').count();
             if start_line.is_some() {
                 text.extend(&chars[i..end]);
@@ -215,6 +220,14 @@ mod tests {
         assert!(s[1].masked.contains("$body$"));
         assert!(!s[1].masked.contains("delete from t"));
         assert_eq!(s[1].line, 3);
+    }
+
+    #[test]
+    fn block_comments_nest() {
+        let s = split("/* old:\n /* seeds */\n drop table users;\n*/\nselect 1;");
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].masked, "select 1");
+        assert_eq!(s[0].line, 5);
     }
 
     #[test]

@@ -718,6 +718,32 @@ fn check(
             );
         }
     }
+    if let Some(c) = ALTERED.captures(s) {
+        let found = actions(&s[c[0].len()..]).iter().any(|action| {
+            let plain = outside_brackets(action);
+            ADDS_COLUMN.is_match(&plain)
+                && !ADDS_CONSTRAINT.is_match(&plain)
+                && plain.contains(" default ")
+                && [
+                    "gen_random_uuid(",
+                    "uuid_generate_v4(",
+                    "random(",
+                    "clock_timestamp(",
+                    "nextval(",
+                ]
+                .iter()
+                .any(|f| action.contains(f))
+        });
+        if found && !created_here.contains(&table_key(&c[1])) {
+            push(
+                findings,
+                file,
+                stmt,
+                "table-rewrite",
+                "A default that differs per row rewrites the table.".into(),
+            );
+        }
+    }
     if REFRESH.is_match(s) && !s.contains(" concurrently ") && !s.contains(" with no data") {
         push(
             findings,

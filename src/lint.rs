@@ -61,6 +61,7 @@ pub const RULES: &[Rule] = &[
     Rule { id: "superuser-role", severity: Severity::Error, summary: "Role that bypasses all protection", hint: "Give the role only what it needs; superuser and bypassrls ignore row level security." },
     Rule { id: "function-dropped", severity: Severity::Warning, summary: "Function dropped", hint: "Code that is still running may call it. Remove the calls first, then drop it in a later migration." },
     Rule { id: "enum-value-added", severity: Severity::Warning, summary: "Value added to an enum inside a migration", hint: "Before Postgres 12 this fails in a transaction, and the new value cannot be used until the transaction ends. Add it in its own migration." },
+    Rule { id: "detach-not-concurrent", severity: Severity::Warning, summary: "Partition detached without CONCURRENTLY", hint: "Use `detach partition ... concurrently`, in its own migration." },
     Rule { id: "filename", severity: Severity::Error, summary: "Migration file name isn't `<14-digit timestamp>_<name>.sql`", hint: "Supabase applies migrations in timestamp order, e.g. 20261226120000_add_profiles.sql." },
     Rule { id: "duplicate-version", severity: Severity::Error, summary: "Two migrations share a timestamp", hint: "Give each migration its own timestamp so the order is clear." },
 ];
@@ -756,6 +757,23 @@ fn check(
                 stmt,
                 "table-rewrite",
                 "Moving or changing the storage of a table rewrites it.".into(),
+            );
+        }
+    }
+    if let Some(c) = ALTERED.captures(s) {
+        let found = actions(&s[c[0].len()..]).iter().any(|action| {
+            let plain = outside_brackets(action);
+            plain.starts_with("detach partition ")
+                && !plain.ends_with(" concurrently")
+                && !plain.ends_with(" finalize")
+        });
+        if found && !created_here.contains(&table_key(&c[1])) {
+            push(
+                findings,
+                file,
+                stmt,
+                "detach-not-concurrent",
+                "Detaching a partition locks the whole table.".into(),
             );
         }
     }

@@ -778,3 +778,14 @@ fn security_definer_procedures_need_a_search_path_too() {
     let fixed = sql.replace("definer", "definer set search_path = ''");
     assert!(atlasbase::lint_text("x.sql", &fixed).findings.is_empty());
 }
+
+#[test]
+fn a_quoted_false_does_not_turn_security_invoker_on() {
+    for value in ["'false'", "'off'"] {
+        let sql = format!("create view public.v with (security_invoker = {value}) as select 1;");
+        let report = atlasbase::lint_text("x.sql", &sql);
+        assert_eq!(report.findings.len(), 1, "{value}: {:?}", report.findings);
+    }
+    let on = r#"create view public.v with ("security_invoker"='on') as select 1;"#;
+    assert!(atlasbase::lint_text("x.sql", on).findings.is_empty());
+}

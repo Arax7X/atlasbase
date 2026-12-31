@@ -237,6 +237,11 @@ re!(
     SECURITY_INVOKER,
     r"security_invoker(?: ?= ?(?:true|on|1|'')| ?[,)])"
 );
+// Looked for in the statement as written: masking hides what a quoted value says.
+re!(
+    INVOKER_OFF,
+    r#"(?i)security_invoker"? ?= ?'(?:false|off|no|0)'"#
+);
 re!(ADD_CHECK, r" add (?:constraint [^ ]+ )?check ?\(");
 re!(COLUMN_CHECK, r" check ?\(");
 re!(DROP_CASCADE, r"^(?:drop |alter table .* drop ).* cascade\b");
@@ -251,6 +256,11 @@ re!(
     r" alter (?:column )?([a-z_][a-z0-9_]*) set not null"
 );
 re!(FILENAME, r"^(\d{14})_[A-Za-z0-9_\-]+\.sql$");
+
+/// Whether the statement turns `security_invoker` on.
+fn runs_as_invoker(stmt: &Statement) -> bool {
+    SECURITY_INVOKER.is_match(&stmt.masked) && !INVOKER_OFF.is_match(&stmt.text)
+}
 
 /// The text from an opening bracket up to the bracket that closes it.
 fn inside_bracket(s: &str) -> &str {
@@ -585,7 +595,7 @@ fn check(
     if let Some(c) = CREATE_VIEW.captures(s) {
         let key = table_key(&c[1]);
         if !EXPOSED.contains(&schema_of(&key))
-            || SECURITY_INVOKER.is_match(s)
+            || runs_as_invoker(stmt)
             || stmt
                 .allow
                 .iter()
@@ -597,7 +607,7 @@ fn check(
         }
     }
     if let Some(c) = ALTER_VIEW.captures(s) {
-        if s.contains(" set (") && SECURITY_INVOKER.is_match(s) {
+        if s.contains(" set (") && runs_as_invoker(stmt) {
             state.owner_views.remove(&table_key(&c[1]));
         }
     }

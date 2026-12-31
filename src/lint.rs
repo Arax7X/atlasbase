@@ -197,7 +197,7 @@ re!(
 );
 re!(
     DEFINER,
-    r"^create (?:or replace )?function .* security definer"
+    r"^create (?:or replace )?(function|procedure) .* security definer"
 );
 re!(SEARCH_PATH, r" set search_path");
 re!(LOCK_TIMEOUT, r"^set (?:local |session )?lock_timeout\b");
@@ -791,13 +791,13 @@ fn check(
             "Triggers on this table no longer run.".into(),
         );
     }
-    if DEFINER.is_match(s) && !SEARCH_PATH.is_match(s) {
+    if let Some(c) = DEFINER.captures(s).filter(|_| !SEARCH_PATH.is_match(s)) {
         push(
             findings,
             file,
             stmt,
             "security-definer-search-path",
-            "SECURITY DEFINER function without `set search_path`.".into(),
+            format!("SECURITY DEFINER {} without `set search_path`.", &c[1]),
         );
     }
 }

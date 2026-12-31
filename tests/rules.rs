@@ -767,3 +767,14 @@ fn a_public_storage_bucket_is_reported() {
         assert!(!hits(sql, "public-bucket"), "{sql}");
     }
 }
+
+#[test]
+fn security_definer_procedures_need_a_search_path_too() {
+    let sql =
+        "create or replace procedure public.p() language sql security definer as $$ select 1 $$;";
+    let report = atlasbase::lint_text("x.sql", sql);
+    assert_eq!(report.findings.len(), 1, "{:?}", report.findings);
+    assert_eq!(report.findings[0].rule, "security-definer-search-path");
+    let fixed = sql.replace("definer", "definer set search_path = ''");
+    assert!(atlasbase::lint_text("x.sql", &fixed).findings.is_empty());
+}

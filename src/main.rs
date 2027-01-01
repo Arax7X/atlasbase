@@ -1,5 +1,33 @@
 mod github;
 
+/// `println!`, except that a reader that stops early, as `head` does, ends the
+/// program quietly instead of with a panic.
+macro_rules! println {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        if let Err(error) = writeln!(std::io::stdout(), $($arg)*) {
+            if error.kind() == std::io::ErrorKind::BrokenPipe {
+                std::process::exit(141);
+            }
+            panic!("failed printing to stdout: {error}");
+        }
+    }};
+}
+
+/// `print!`, except that a reader that stops early, as `head` does, ends the
+/// program quietly instead of with a panic.
+macro_rules! print {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        if let Err(error) = write!(std::io::stdout(), $($arg)*) {
+            if error.kind() == std::io::ErrorKind::BrokenPipe {
+                std::process::exit(141);
+            }
+            panic!("failed printing to stdout: {error}");
+        }
+    }};
+}
+
 use atlasbase::lint::{Severity, RULES};
 use atlasbase::{lint_path, lint_text, valid_key, valid_project_url, Report, DEFAULT_MIGRATIONS};
 use clap::{Parser, Subcommand};

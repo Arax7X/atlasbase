@@ -31,5 +31,7 @@ jobs:
         uses: ./
         with:
           path: examples/supabase/migrations
+          # The examples are not changed by a pull request, and must be checked anyway.
+          only-changed: "false"
       - name: It must have failed
         run: test "${{ steps.risky.outcome }}" = failure

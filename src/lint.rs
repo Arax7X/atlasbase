@@ -148,12 +148,12 @@ re!(
 re!(DELETE, r"^(?:with .* )?delete from ");
 re!(
     UPDATE,
-    r"^(?:with .* )?update (?:only )?[^ ]+(?: as [a-z_]+| [a-z_]+)? set "
+    r"^(?:with .* )?update (?:only )?[^ ]+(?: as [^ ]+| [^ ]+)? set "
 );
 re!(WHERE, r"\bwhere\b");
 re!(
     CTE_WRITE,
-    r"\( ?(?:delete from |update [^ ()]+(?: as [a-z_]+| [a-z_]+)? set )"
+    r"\( ?(?:delete from |update [^ ()]+(?: as [^ ()]+| [^ ()]+)? set )"
 );
 re!(TRUNCATE, r"^truncate ");
 re!(DOLLAR_TAG, r"\$[A-Za-z0-9_]*\$");
@@ -165,7 +165,7 @@ re!(
 re!(
     WRITE_TARGET,
     &format!(
-        r"^(?:delete from |update |truncate (?:table )?)(?:only )?{IDENT}(?: restart identity| cascade| restrict| where | set | as | [a-z_]+ set |$)"
+        r"^(?:delete from |update |truncate (?:table )?)(?:only )?{IDENT}(?: restart identity| cascade| restrict| where | set | as | [^ ]+ set |$)"
     )
 );
 re!(DROP_TABLE, r"^drop (?:table|schema|database) ");

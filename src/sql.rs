@@ -131,12 +131,14 @@ pub fn split(source: &str) -> Vec<Statement> {
             text.push_str(&piece);
             if c == '"' {
                 // Keep identifiers readable for rules, without the quotes. Spaces
-                // become "·" so that a name stays one word.
+                // and signs that mean something in SQL become "·" so that a
+                // name stays one word.
                 let name = piece.trim_matches('"').replace("\"\"", "\"").to_lowercase();
-                masked.extend(
-                    name.chars()
-                        .map(|c| if c.is_whitespace() { '·' } else { c }),
-                );
+                masked.extend(name.chars().map(|c| match c {
+                    '.' | '(' | ')' | ',' | ';' | '=' | '\'' => '·',
+                    c if c.is_whitespace() => '·',
+                    c => c,
+                }));
             } else {
                 masked.push_str("''");
             }

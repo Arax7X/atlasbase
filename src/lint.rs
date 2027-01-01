@@ -132,7 +132,14 @@ macro_rules! re {
     };
 }
 
-const IDENT: &str = r"((?:[a-z_][a-z0-9_$·]*\.)?[a-z_][a-z0-9_$·]*)";
+/// One name. A quoted name may hold letters of any language and signs such as a
+/// hyphen; `sql::split` has already hidden the signs that would end it.
+macro_rules! name {
+    () => {
+        r"[^ .(),;=']+"
+    };
+}
+const IDENT: &str = concat!(r"((?:", name!(), r"\.)?", name!(), ")");
 re!(
     CREATE_TABLE,
     &format!(r"^create (?:unlogged )?table (?:if not exists )?{IDENT}")
@@ -171,17 +178,24 @@ re!(
 re!(DROP_TABLE, r"^drop (?:table|schema|database) ");
 re!(
     DROP_COLUMN,
-    r"\bdrop (?:column )?(?:if exists )?([a-z_][a-z0-9_]*)"
+    concat!(r"\bdrop (?:column )?(?:if exists )?(", name!(), ")")
 );
 re!(
     TYPE_CHANGE,
-    r"^alter table .* alter (?:column )?[a-z_][a-z0-9_]* (?:set data )?type "
+    concat!(
+        r"^alter table .* alter (?:column )?",
+        name!(),
+        r" (?:set data )?type "
+    )
 );
 re!(
     ADD_COLUMN,
-    r"^alter table .* add (?:column )?(?:if not exists )?[a-z_]"
+    r"^alter table .* add (?:column )?(?:if not exists )?[^ (),;=']"
 );
-re!(ADDS_COLUMN, r"^add (?:column )?(?:if not exists )?[a-z_]");
+re!(
+    ADDS_COLUMN,
+    r"^add (?:column )?(?:if not exists )?[^ (),;=']"
+);
 re!(
     ADDS_CONSTRAINT,
     r"^add (?:constraint|check|unique|primary key|foreign key|exclude)\b"
@@ -220,15 +234,15 @@ re!(
 re!(
     MOVE_TABLE,
     &format!(
-        r"^alter table (?:if exists )?(?:only )?{IDENT} (rename to|set schema) ([a-z_][a-z0-9_$·]*)"
+        r"^alter table (?:if exists )?(?:only )?{IDENT} (rename to|set schema) ([^ .(),;=']+)"
     )
 );
-re!(RENAME, r" rename (?:to|column|[a-z_][a-z0-9_·]* to) ");
+re!(RENAME, r" rename (?:to|column|[^ ]+ to) ");
 re!(
     OPEN_POLICY,
     r"^create policy .*(?:using|with check) ?\( ?true ?\)"
 );
-re!(POLICY_ROLE, r" to ([a-z_·, ]+?)(?: using| with check|$)");
+re!(POLICY_ROLE, r" to ([^()=';]+?)(?: using| with check|$)");
 re!(
     CREATE_VIEW,
     &format!(r"^create (?:or replace )?view (?:if not exists )?{IDENT}")
@@ -263,12 +277,18 @@ re!(
 );
 re!(
     NOT_NULL_CHECK,
-    r" add constraint ([a-z_][a-z0-9_]*) check ?\( ?([a-z_][a-z0-9_]*) is not null ?\)"
+    concat!(
+        r" add constraint (",
+        name!(),
+        r") check ?\( ?(",
+        name!(),
+        r") is not null ?\)"
+    )
 );
-re!(VALIDATE, r" validate constraint ([a-z_][a-z0-9_]*)");
+re!(VALIDATE, concat!(r" validate constraint (", name!(), ")"));
 re!(
     NOT_NULL_COLUMN,
-    r" alter (?:column )?([a-z_][a-z0-9_]*) set not null"
+    concat!(r" alter (?:column )?(", name!(), ") set not null")
 );
 re!(FILENAME, r"^(\d{14})_[A-Za-z0-9_\-]+\.sql$");
 

@@ -19,3 +19,25 @@ fn a_numbered_alias_does_not_hide_an_unbounded_update() {
     }
     assert!(rules("update users u1 set n = 1 where u1.id = 2;").is_empty());
 }
+
+#[test]
+fn quoted_and_non_english_names_are_read_whole() {
+    for name in [
+        "\"my-table\"",
+        "\"a.b\"",
+        "\"Użytkownicy\"",
+        "\"2024 (old)\"",
+        "zamówienia",
+    ] {
+        let secured =
+            format!("create table {name} (id int); alter table {name} enable row level security;");
+        assert!(rules(&secured).is_empty(), "{secured}");
+        let open = format!("create table public.{name} (id int);");
+        assert_eq!(rules(&open), ["rls-missing"], "{open}");
+    }
+    assert_eq!(rules("alter table t drop \"é\";"), ["drop-column"]);
+    assert_eq!(
+        rules("alter table t alter \"año\" type bigint;"),
+        ["column-type-change"]
+    );
+}

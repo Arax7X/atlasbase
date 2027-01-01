@@ -41,3 +41,11 @@ fn quoted_and_non_english_names_are_read_whole() {
         ["column-type-change"]
     );
 }
+
+#[test]
+fn security_invoker_may_be_written_as_yes() {
+    assert!(rules("create view v with (security_invoker = yes) as select 1;").is_empty());
+    assert!(
+        rules("create view v as select 1; alter view v set (security_invoker=yes);").is_empty()
+    );
+}

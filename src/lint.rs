@@ -254,7 +254,7 @@ re!(
 );
 re!(
     SECURITY_INVOKER,
-    r"security_invoker(?: ?= ?(?:true|on|1|'')| ?[,)])"
+    r"security_invoker(?: ?= ?(?:true|yes|on|1|'')| ?[,)])"
 );
 // Looked for in the statement as written: masking hides what a quoted value says.
 re!(

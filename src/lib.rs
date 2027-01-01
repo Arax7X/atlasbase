@@ -70,6 +70,20 @@ pub fn lint_path(path: &Path) -> std::io::Result<Report> {
         .collect();
     names.sort();
 
+    // `supabase/` or the project folder would otherwise look clean.
+    if names.is_empty() {
+        let inside = ["migrations", "supabase/migrations"]
+            .iter()
+            .map(|folder| path.join(folder))
+            .find(|folder| folder.is_dir());
+        if let Some(folder) = inside {
+            return Err(std::io::Error::other(format!(
+                "it holds no .sql files; did you mean {}?",
+                folder.display()
+            )));
+        }
+    }
+
     let mut state = State::default();
     let mut findings = check_filenames(&names);
     for name in &names {

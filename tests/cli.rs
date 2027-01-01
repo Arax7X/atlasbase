@@ -208,3 +208,19 @@ fn rules_can_be_turned_off_for_a_run() {
     assert_eq!(typo.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&typo.stderr).contains("rls-mising"));
 }
+
+#[test]
+fn the_folder_above_the_migrations_is_not_reported_as_clean() {
+    let dir = std::env::temp_dir().join(format!("atlasbase-above-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("supabase/migrations")).unwrap();
+    for folder in [dir.clone(), dir.join("supabase")] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_atlasbase"))
+            .arg("lint")
+            .arg(&folder)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("did you mean"));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

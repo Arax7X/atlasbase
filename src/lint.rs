@@ -43,6 +43,7 @@ pub const RULES: &[Rule] = &[
     Rule { id: "grant-to-anon", severity: Severity::Warning, summary: "Privileges granted to anon or public", hint: "Signed-out users get this access. Make sure row level security policies limit what they can do." },
     Rule { id: "security-definer-search-path", severity: Severity::Warning, summary: "SECURITY DEFINER function without a fixed search_path", hint: "Add `set search_path = ''` (and schema-qualify names) so the function can't be tricked into running someone else's objects." },
     Rule { id: "view-without-security-invoker", severity: Severity::Warning, summary: "View that runs with its owner's rights", hint: "Add `with (security_invoker = true)` so the reader's row level security policies apply." },
+    Rule { id: "materialized-view-exposed", severity: Severity::Warning, summary: "Materialized view that anyone can read through the API", hint: "Row level security does not work on materialized views. Put it in a schema that is not exposed, or `revoke all on <name> from anon, authenticated;`." },
     Rule { id: "open-write-policy", severity: Severity::Error, summary: "Write policy that allows everyone", hint: "Name who may write with `to authenticated` and compare rows with `auth.uid()`." },
     Rule { id: "rename", severity: Severity::Warning, summary: "Table or column renamed", hint: "Code that is still running uses the old name. Add the new one first, move your code, then remove the old one." },
     Rule { id: "foreign-key-locks", severity: Severity::Warning, summary: "Foreign key checked while the table is locked", hint: "Add it with `not valid`, then run `alter table ... validate constraint` in a later migration." },
@@ -256,6 +257,24 @@ re!(
     SECURITY_INVOKER,
     r"security_invoker(?: ?= ?(?:true|yes|on|1|'')| ?[,)])"
 );
+re!(
+    CREATE_MATVIEW,
+    &format!(r"^create materialized view (?:if not exists )?{IDENT}")
+);
+re!(
+    DROP_MATVIEW,
+    r"^drop materialized view (?:if exists )?(.+?)(?: cascade| restrict)?$"
+);
+re!(
+    MOVE_MATVIEW,
+    &format!(
+        r"^alter materialized view (?:if exists )?{IDENT} (rename to|set schema) ([^ .(),;=']+)"
+    )
+);
+re!(
+    REVOKE_READ,
+    r"^revoke (?:all(?: privileges)?|(?:[a-z]+, ?)*select(?:, ?[a-z]+)*) on (?:table )?(.+?) from (.+?)(?: cascade| restrict)?$"
+);
 // Looked for in the statement as written: masking hides what a quoted value says.
 re!(
     INVOKER_OFF,
@@ -364,6 +383,8 @@ pub struct State {
     pending_rls: BTreeMap<String, (String, usize)>,
     /// Views still running with their owner's rights.
     owner_views: BTreeMap<String, (String, usize)>,
+    /// Materialized views the API roles can still read, and who has lost access.
+    matviews: BTreeMap<String, Matview>,
     has_rls: BTreeSet<String>,
     /// Tables this migration certainly made, so their rows are its own.
     fresh: BTreeSet<String>,
@@ -373,6 +394,70 @@ pub struct State {
     proven: BTreeSet<(String, String)>,
     /// This migration set `lock_timeout`, so waiting for a lock gives up.
     lock_timeout: bool,
+}
+
+#[derive(Default)]
+struct Matview {
+    file: String,
+    line: usize,
+    anon_revoked: bool,
+    authenticated_revoked: bool,
+}
+
+/// Follows what makes a materialized view readable or not through the API.
+fn follow_matviews(file: &str, stmt: &Statement, state: &mut State) {
+    let s = stmt.masked.as_str();
+    if let Some(c) = CREATE_MATVIEW.captures(s) {
+        let key = table_key(&c[1]);
+        let allowed = stmt
+            .allow
+            .iter()
+            .any(|a| a == "materialized-view-exposed" || a == "all");
+        if EXPOSED.contains(&schema_of(&key)) && !allowed {
+            let view = Matview {
+                file: file.to_string(),
+                line: stmt.line,
+                ..Matview::default()
+            };
+            state.matviews.insert(key, view);
+        }
+    }
+    if let Some(c) = DROP_MATVIEW.captures(s) {
+        for name in c[1].split(',') {
+            state.matviews.remove(&table_key(name.trim()));
+        }
+    }
+    if let Some(c) = MOVE_MATVIEW.captures(s) {
+        let old = table_key(&c[1]);
+        if let Some(view) = state.matviews.remove(&old) {
+            let new = match &c[2] {
+                "rename to" => format!("{}.{}", schema_of(&old), &c[3]),
+                _ => format!("{}.{}", &c[3], old.rsplit('.').next().unwrap_or_default()),
+            };
+            if EXPOSED.contains(&schema_of(&new)) {
+                state.matviews.insert(new, view);
+            }
+        }
+    }
+    if let Some(c) = REVOKE_READ.captures(s) {
+        let roles: Vec<&str> = c[2].split(',').map(str::trim).collect();
+        let targets: Vec<String> = c[1].split(',').map(|t| table_key(t.trim())).collect();
+        let everything = c[1].strip_prefix("all tables in schema ");
+        for (key, view) in &mut state.matviews {
+            let named = targets.contains(key)
+                || everything.is_some_and(|list| {
+                    list.split(',')
+                        .any(|schema| schema.trim() == schema_of(key))
+                });
+            if named {
+                view.anon_revoked |= roles.contains(&"anon");
+                view.authenticated_revoked |= roles.contains(&"authenticated");
+            }
+        }
+        state
+            .matviews
+            .retain(|_, view| !(view.anon_revoked && view.authenticated_revoked));
+    }
 }
 
 pub fn lint_source(file: &str, source: &str, state: &mut State) -> Vec<Finding> {
@@ -476,6 +561,7 @@ fn check(
         state.fresh.insert(table_key(&c[1]));
     }
     follow_tables(s, state, created_here);
+    follow_matviews(file, stmt, state);
     if let Some(c) = ALTERED.captures(s) {
         let key = table_key(&c[1]);
         for action in actions(&s[c[0].len()..]) {
@@ -1044,6 +1130,15 @@ pub fn finish(state: &State) -> Vec<Finding> {
         &state.owner_views,
         "ignores the row level security of the person reading it.",
     ));
+    let matview = rule("materialized-view-exposed");
+    findings.extend(state.matviews.iter().map(|(name, view)| Finding {
+        file: view.file.clone(),
+        line: view.line,
+        rule: matview.id,
+        severity: matview.severity,
+        message: format!("{name} can be read by anyone with the anon key."),
+        hint: matview.hint,
+    }));
     findings
 }
 

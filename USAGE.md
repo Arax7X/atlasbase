@@ -37,7 +37,7 @@ atlasbase lint                      # checks ./supabase/migrations
 atlasbase lint path/to/file.sql     # one file
 cat change.sql | atlasbase lint -   # from standard input
 atlasbase lint --strict             # fail on warnings too
-atlasbase lint --changed-since main # only migrations changed on this branch
+atlasbase lint --changed-since main # only migrations changed on this branch, committed or not
 atlasbase --json lint               # machine-readable report
 atlasbase rules                     # list every rule
 ```

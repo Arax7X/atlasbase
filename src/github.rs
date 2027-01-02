@@ -127,30 +127,40 @@ fn changed_files(target: &Path, base: &str) -> Result<BTreeSet<String>, String> 
         let name = target.file_name().unwrap_or_default().to_string_lossy();
         (parent.unwrap_or(Path::new(".")), name.into_owned())
     };
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(folder)
-        .args([
-            "diff",
-            "--name-only",
-            "-z",
-            "--diff-filter=ACMR",
-            "--relative",
-        ])
-        .args(["--end-of-options", &format!("{base}...HEAD"), "--", &only])
-        .output()
-        .map_err(|e| format!("couldn't run git: {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "couldn't compare with `{base}` (in GitHub Actions, check out with fetch-depth: 0): {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout)
-        .split('\0')
-        .filter(|name| !name.is_empty())
-        .map(str::to_string)
-        .collect())
+    let run = |args: &[&str]| -> Result<Vec<String>, String> {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(folder)
+            .args(args)
+            .args(["--", &only])
+            .output()
+            .map_err(|e| format!("couldn't run git: {e}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "couldn't compare with `{base}` (in GitHub Actions, check out with fetch-depth: 0): {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .split('\0')
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+            .collect())
+    };
+    // Compared with the working files, so that a migration not committed yet counts.
+    let mut changed = run(&[
+        "diff",
+        "--name-only",
+        "-z",
+        "--diff-filter=ACMR",
+        "--relative",
+        "--merge-base",
+        "--end-of-options",
+        base,
+    ])?;
+    // A new file that Git does not follow yet is in no diff.
+    changed.extend(run(&["ls-files", "-z", "--others", "--exclude-standard"])?);
+    Ok(changed.into_iter().collect())
 }
 
 /// Keeps only findings in files changed since `base`. Every file is still read,

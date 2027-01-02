@@ -225,6 +225,10 @@ re!(
     r"^create (?:or replace )?(function|procedure) .* security definer"
 );
 re!(SEARCH_PATH, r" set search_path");
+re!(
+    SET_SCHEMA,
+    r"^set (?:session |local )?search_path ?(?:=| to ) ?([a-z_]\w*)"
+);
 re!(LOCK_TIMEOUT, r"^set (?:local |session )?lock_timeout\b");
 re!(REFRESH, r"^refresh materialized view ");
 re!(REWRITE, r"^(?:vacuum (?:full|\([^)]*full)|cluster )");
@@ -399,6 +403,9 @@ pub struct State {
     proven: BTreeSet<(String, String)>,
     /// This migration set `lock_timeout`, so waiting for a lock gives up.
     lock_timeout: bool,
+    /// Where `set search_path` puts this migration's unqualified new tables,
+    /// when that is a schema the API does not serve.
+    private_path: bool,
 }
 
 #[derive(Default)]
@@ -470,7 +477,13 @@ pub fn lint_source(file: &str, source: &str, state: &mut State) -> Vec<Finding> 
     let mut created_here = BTreeSet::new();
     state.fresh.clear();
     state.lock_timeout = false;
+    state.private_path = false;
     for stmt in split(source) {
+        if let Some(c) = SET_SCHEMA.captures(&stmt.masked) {
+            // "$user" and quoted lists stay unknown, so they count as public.
+            let schema = c.get(1).map_or("public", |m| m.as_str());
+            state.private_path = schema != "default" && !EXPOSED.contains(&schema);
+        }
         check(file, &stmt, state, &mut created_here, &mut findings);
         // Only at the top level: in PL/pgSQL, `select into` fills a variable.
         select_into(file, &stmt, state, &mut created_here);
@@ -497,6 +510,7 @@ fn select_into(
     state.fresh.insert(key.clone());
     if c.get(1).is_none()
         && EXPOSED.contains(&schema_of(&key))
+        && !(state.private_path && !c[2].contains('.'))
         && !state.has_rls.contains(&key)
         && !stmt.allow.iter().any(|a| a == "rls-missing" || a == "all")
     {
@@ -579,6 +593,7 @@ fn check(
             state.fresh.insert(key.clone());
         }
         if EXPOSED.contains(&schema_of(&key))
+            && !(state.private_path && !c[1].contains('.'))
             && !state.has_rls.contains(&key)
             && !stmt.allow.iter().any(|a| a == "rls-missing")
         {

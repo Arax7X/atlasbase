@@ -905,3 +905,21 @@ fn select_into_makes_a_table_that_needs_rls() {
             .contains("rls-missing")
     );
 }
+
+#[test]
+fn a_private_search_path_keeps_unqualified_tables_out_of_public() {
+    for path in ["set search_path = app;", "SET search_path TO app, public;"] {
+        let sql = format!("{path}\ncreate table notes (id int);");
+        assert!(!hits(&sql, "rls-missing"), "{sql}");
+        let named = format!("{path}\ncreate table public.notes (id int);");
+        assert!(hits(&named, "rls-missing"), "{named}");
+    }
+    for path in [
+        "set search_path = public, extensions;",
+        "set search_path = app; set search_path to default;",
+        "create function f() returns int language sql set search_path = app as $$ select 1 $$;",
+    ] {
+        let sql = format!("{path}\ncreate table notes (id int);");
+        assert!(hits(&sql, "rls-missing"), "{sql}");
+    }
+}

@@ -149,6 +149,11 @@ re!(
     CREATE_TEMP,
     &format!(r"^create (?:global |local )?temp(?:orary)? table (?:if not exists )?{IDENT}")
 );
+// `select ... into name` makes a table too, outside PL/pgSQL.
+re!(
+    SELECT_INTO,
+    &format!(r"^select .*? into (temp |temporary )?(?:unlogged )?(?:table )?{IDENT}")
+);
 re!(
     DROP_TABLE_NAMES,
     r"^drop table (?:if exists )?(.+?)(?: cascade| restrict)?$"
@@ -467,12 +472,36 @@ pub fn lint_source(file: &str, source: &str, state: &mut State) -> Vec<Finding> 
     state.lock_timeout = false;
     for stmt in split(source) {
         check(file, &stmt, state, &mut created_here, &mut findings);
+        // Only at the top level: in PL/pgSQL, `select into` fills a variable.
+        select_into(file, &stmt, state, &mut created_here);
         // A `do` block runs right away, so what is inside it counts too.
         for inner in do_block(&stmt) {
             check(file, &inner, state, &mut created_here, &mut findings);
         }
     }
     findings
+}
+
+fn select_into(
+    file: &str,
+    stmt: &Statement,
+    state: &mut State,
+    created_here: &mut BTreeSet<String>,
+) {
+    let s = outside_brackets(&stmt.masked);
+    let Some(c) = SELECT_INTO.captures(&s) else {
+        return;
+    };
+    let key = table_key(&c[2]);
+    created_here.insert(key.clone());
+    state.fresh.insert(key.clone());
+    if c.get(1).is_none()
+        && EXPOSED.contains(&schema_of(&key))
+        && !state.has_rls.contains(&key)
+        && !stmt.allow.iter().any(|a| a == "rls-missing" || a == "all")
+    {
+        state.pending_rls.insert(key, (file.to_string(), stmt.line));
+    }
 }
 
 /// The statements a `do $$ ... $$` block runs, with their lines in the file.

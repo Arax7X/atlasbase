@@ -885,3 +885,23 @@ fn enum_value_added_is_reported() {
         r#"alter type mood rename to feeling;"#
     );
 }
+
+#[test]
+fn select_into_makes_a_table_that_needs_rls() {
+    let d = std::env::temp_dir().join(format!("atlasbase-into-{}.sql", std::process::id()));
+    let run = |sql: &str| {
+        std::fs::write(&d, sql).unwrap();
+        let o = std::process::Command::new(env!("CARGO_BIN_EXE_atlasbase"))
+            .args(["lint", d.to_str().unwrap()])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+    assert!(run("select a into public.backup from public.n;")
+        .contains("public.backup is created without"));
+    assert!(!run("select * into temp scratch from public.n;").contains("rls-missing"));
+    assert!(
+        !run("do $$ declare x int; begin select a into x from public.n; end $$;")
+            .contains("rls-missing")
+    );
+}

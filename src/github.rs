@@ -167,6 +167,26 @@ fn changed_files(target: &Path, base: &str) -> Result<BTreeSet<String>, String> 
 /// so row level security added in another migration is still seen.
 pub fn keep_changed(report: &mut Report, target: &Path, base: &str) -> Result<(), String> {
     let changed = changed_files(target, base)?;
+    // A shared timestamp is reported on whichever name sorts second, which may be
+    // the old file although the new one made the clash.
+    for finding in &mut report.findings {
+        if finding.rule != "duplicate-version" || changed.contains(&finding.file) {
+            continue;
+        }
+        let version = finding.file.split('_').next().unwrap_or_default();
+        let newer = changed.iter().find(|name| {
+            name.starts_with(&format!("{version}_"))
+                && name.ends_with(".sql")
+                && !name.contains('/')
+        });
+        if let Some(newer) = newer {
+            finding.message = format!("{newer} has the same timestamp as {}.", finding.file);
+            finding.file = newer.clone();
+        }
+    }
+    report
+        .findings
+        .sort_by(|a, b| (&a.file, a.line, a.rule).cmp(&(&b.file, b.line, b.rule)));
     report.findings.retain(|f| changed.contains(&f.file));
     report.errors = report
         .findings

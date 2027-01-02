@@ -59,3 +59,21 @@ fn work_not_committed_yet_is_checked() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_shared_timestamp_is_reported_on_the_changed_migration() {
+    let dir = project("duplicate");
+    // Sorted first, so the whole-folder report names the older file.
+    write(&dir, "20260101000000_apple.sql", "select 2;\n");
+    commit(&dir);
+    let out = lint_changed(&dir);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(
+        text.contains(
+            "20260101000000_apple.sql has the same timestamp as 20260101000000_zebra.sql"
+        ),
+        "{text}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
